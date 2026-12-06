@@ -226,15 +226,20 @@ const Sweet = {
     player.pos.set(-0.5, 0, A.z - 0.5); player.yaw = Math.PI; comp.pos.set(0.7, 0, A.z - 0.3); comp.yaw = Math.PI; comp.hold = true;
     await guard(tween(3.8, (k) => { Cam.pos.set(0, lerp(15, 9.5, k), lerp(26, 3, k)); Cam.target.set(0, lerp(2.4, 4.5, k), lerp(-14, -44, k)); }, Ease.inOut));
     // Clara and the prince step out of the glowing gate (seen from the avenue)
-    Cam.set([2.5, 1.6, 9.0], [0, 1.6, 13.9]);
+    // (a narrow phone picture is only ~2 m wide at that distance: stand back and square up to the pair so neither is cut off at the edge)
+    if (isTall()) Cam.set([0.3, 2.0, 7.4], [0.25, 1.15, 12.5]);
+    else Cam.set([2.5, 1.6, 9.0], [0, 1.6, 13.9]);
     const p0 = player.pos.clone(), c0 = comp.pos.clone();
-    await guard(tween(2.6, (k) => { player.pos.lerpVectors(p0, V3(-0.4, 0, SWEET.start.z), k); player.speed = 2.2; comp.pos.lerpVectors(c0, V3(0.9, 0, SWEET.start.z + 0.6), k); comp.speed = 2.2; comp.yaw = Math.PI; }, Ease.inOut));
-    player.speed = 0; comp.speed = 0;
+    // both walk out towards the avenue (and the camera), side by side and facing the same way
+    await guard(tween(2.6, (k) => { player.pos.lerpVectors(p0, V3(-0.4, 0, SWEET.start.z), k); player.speed = 2.2; player.yaw = Math.PI; comp.pos.lerpVectors(c0, V3(0.9, 0, SWEET.start.z + 0.6), k); comp.speed = 2.2; comp.yaw = Math.PI; }, Ease.inOut));
+    player.speed = 0; comp.speed = 0; player.yaw = Math.PI; comp.yaw = Math.PI;
     await guard(wait(0.4));
     await guard(UI.say('narrator', '눈송이 숲의 문을 지나자, 달콤한 향기가 가득한 과자의 왕국이 펼쳐졌어요. 초콜릿 강이 반짝이고, 강 건너 언덕 위에는 설탕 궁전이 빛나고 있었지요.'));
     // the Sugar Plum Fairy arrives in a shower of sparkles
     const fp = V3(0.3, 1.3, 9.4);
-    await guard(Cam.to([3.9, 2.4, 13.0], [0.1, 1.6, 10.6], 1.2));
+    // (a phone's narrow picture: cut to behind the pair at eye level, so both stay in it and the fairy arrives in the middle, clear of the lanterns on the string)
+    if (isTall()) { Cam.set([0.3, 1.5, 17.0], [0.3, 1.7, 9.4]); await guard(wait(0.2)); }
+    else await guard(Cam.to([3.9, 2.4, 13.0], [0.1, 1.6, 10.6], 1.2));
     fairyBig.root.visible = true; fairyBig.root.position.copy(fp); fairyBig.root.rotation.y = 0; fairyBig.root.scale.setScalar(0.01);
     Sound.sfxTransform(); burst(fp.x, fp.y + 0.6, fp.z, { n: 40, speed: 3.5, g: -0.6 });
     await guard(tween(1.0, (k) => fairyBig.root.scale.setScalar(Math.max(0.01, Ease.outBack(k))), Ease.linear));
@@ -299,8 +304,9 @@ const Sweet = {
       Cam.to([v.pos.x, v.pos.y, v.pos.z], [v.look.x, v.look.y, v.look.z], 1.3);
       const p0 = player.pos.clone(), c0 = comp.pos.clone(); comp.hold = true;
       await guard(tween(1.1, (k) => {
-        player.pos.lerpVectors(p0, cp, k); player.pos.y = 0; player.speed = 2.6; player.yaw = Math.atan2(look.x - player.pos.x, look.z - player.pos.z);
-        comp.pos.lerpVectors(c0, pp, k); comp.speed = 2.4; comp.yaw = Math.atan2(look.x - comp.pos.x, look.z - comp.pos.z);
+        // they walk the way they go and only turn to the stage at the end (looking at it the whole way made them side-step and back in)
+        player.pos.lerpVectors(p0, cp, k); player.pos.y = 0; player.speed = p0.distanceTo(cp) > 0.25 ? 2.6 : 0; player.yaw = walkYaw(p0, cp, Math.atan2(look.x - cp.x, look.z - cp.z), k);
+        comp.pos.lerpVectors(c0, pp, k); comp.speed = c0.distanceTo(pp) > 0.25 ? 2.4 : 0; comp.yaw = walkYaw(c0, pp, Math.atan2(look.x - pp.x, look.z - pp.z), k);
       }, Ease.inOut));
       player.speed = 0; comp.speed = 0; player.vel.set(0, 0, 0);
       await guard(wait(0.25));
@@ -433,9 +439,11 @@ const Sweet = {
       Sound.stopMusic(1.0);
       UI.setObjective('세 무대의 리허설을 모두 마쳤어요');
       // everyone gathers on the riverbank, past the last string of lanterns so nothing hangs in front of the camera
-      const p0 = player.pos.clone(), c0 = comp.pos.clone(), cp = V3(-0.7, 0, -12.2), pp = V3(0.8, 0, -12.0);
+      // (on a phone held upright the two of them cannot both be in the narrow picture from the side: they stand a little closer together and the camera looks over their shoulders from above the string of lanterns, which then hangs between them and not in front of the fairy)
+      const phone = isTall();
+      const p0 = player.pos.clone(), c0 = comp.pos.clone(), cp = V3(phone ? -0.55 : -0.7, 0, -12.2), pp = V3(phone ? 0.55 : 0.8, 0, -12.0);
       comp.hold = true;
-      Cam.to([4.2, 2.3, -10.9], [-0.2, 1.3, -13.2], 1.6);
+      Cam.to(...(phone ? [[0.05, 3.7, -7.2], [0.05, 1.2, -13.4]] : [[4.2, 2.3, -10.9], [-0.2, 1.3, -13.2]]), 1.6);
       await guard(tween(1.8, (k) => { player.pos.lerpVectors(p0, cp, k); player.pos.y = 0; player.speed = 3; player.yaw = Math.atan2(cp.x - p0.x, cp.z - p0.z); comp.pos.lerpVectors(c0, pp, k); comp.speed = 3; comp.yaw = Math.atan2(pp.x - c0.x, pp.z - c0.z); }, Ease.inOut));
       player.speed = 0; comp.speed = 0; player.yaw = Math.PI; comp.yaw = Math.PI;
       const fp = V3(0, 1.7, -14.1);
@@ -463,21 +471,22 @@ const Sweet = {
       await guard(Cam.to([2.4, 4.4, -11.8], [0, 6.0, -48], 1.8));
       await guard(tween(2.0, (k) => this.W.palace.set(k), Ease.inOut));
       await guard(UI.say('narrator', '초콜릿 강 위로 사탕 다리가 솟아오르고, 강 건너 설탕 궁전의 창문마다 불이 켜졌어요.'));
-      await guard(Cam.to([player.pos.x + 2.5, 2.0, player.pos.z + 2.3], [player.pos.x + 0.5, 1.25, player.pos.z - 0.6], 1.2));
+      await guard(Cam.to(...(phone ? [[0.05, 3.7, -7.2], [0.05, 1.2, -13.4]] : [[player.pos.x + 2.5, 2.0, player.pos.z + 2.3], [player.pos.x + 0.5, 1.25, player.pos.z - 0.6]]), 1.2));
       prince.play('bow', 1.2);
       await guard(UI.say('prince', '궁전에서 축제가 시작될 거예요. 함께 가요, 클라라!'));
       clara.play('curtsy', 1.5); clara.setExpr('happy', 3);
       await guard(UI.say('clara', '응! 초콜릿, 커피, 차 무용수들 모두 정말 고마워!'));
       Sound.playMusic('waltz');
       // across the bridge (only x and z are led: the planks carry them up and over the arch)
-      const B = this.W.bridge, along = (k) => V3(0, 0, lerp(B.z0, B.z1, k));
-      const q0 = player.pos.clone(), r0 = comp.pos.clone();
-      await guard(Cam.to([5.4, 3.2, -11.6], [0, 1.2, -17.0], 1.0));
+      const B = this.W.bridge, q0 = player.pos.clone(), r0 = comp.pos.clone();
+      // each walks in a lane of the bridge (Clara on the left, the prince on the right); from where they stand they lead into it (the lane offset used to be added on top of the
+      // lerp, so both jumped 0.45 m sideways in the first frame of the walk)
+      const lane = (p0, side, k) => (k < 0.25 ? V3().lerpVectors(p0, V3(side * 0.45, 0, B.z0), k / 0.25) : V3(side * 0.45, 0, lerp(B.z0, B.z1, ((k - 0.25) / 0.75) * 0.85)));
+      await guard(Cam.to(...(phone ? [[0.05, 3.1, -6.9], [0, 1.3, -16.4]] : [[5.4, 3.2, -11.6], [0, 1.2, -17.0]]), 1.0));
       await guard(tween(3.6, (k) => {
-        const a = clamp(k * 1.25, 0, 1), b = clamp(k * 1.25 - 0.2, 0, 1);
-        const pa = a < 0.25 ? V3().lerpVectors(q0, along(0), a / 0.25) : along(((a - 0.25) / 0.75) * 0.85), pb = b < 0.25 ? V3().lerpVectors(r0, along(0), b / 0.25) : along(((b - 0.25) / 0.75) * 0.85);
-        player.pos.x = pa.x - 0.45; player.pos.z = pa.z; player.speed = 2.6; player.yaw = Math.PI;
-        comp.pos.set(pb.x + 0.45, 0, pb.z); comp.speed = 2.6; comp.yaw = Math.PI;
+        const a = clamp(k * 1.25, 0, 1), b = clamp(k * 1.25 - 0.2, 0, 1), pa = lane(q0, -1, a), pb = lane(r0, 1, b);
+        player.pos.x = pa.x; player.pos.z = pa.z; player.speed = 2.6; player.yaw = Math.PI;
+        comp.pos.set(pb.x, 0, pb.z); comp.speed = 2.6; comp.yaw = Math.PI;
       }, Ease.inOut));
       await guard(UI.fade(1, 1.0));
       Sound.sfxFanfare();

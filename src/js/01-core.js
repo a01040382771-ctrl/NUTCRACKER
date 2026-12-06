@@ -10,6 +10,14 @@ const smoothstep = (a, b, v) => { const t = invLerp(a, b, v); return t * t * (3 
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
 const angleDiff = (a, b) => { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
 const dampAngle = (a, b, k, dt) => a + angleDiff(a, b) * (1 - Math.exp(-k * dt));
+/* the way somebody faces on a scripted walk a -> b that ends up looking towards `face` (k = 0..1 along the walk): head the way they go first, then turn to `face` over the last part.
+   Looking at `face` the whole time made them crab-walk or back in whenever the goal lay to the side of the walk. */
+const walkYaw = (a, b, face, k, hold = 0.65) => {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  if (dx * dx + dz * dz < 0.0625) return face;            // a step or less: no point in turning round for it
+  const way = Math.atan2(dx, dz);
+  return k < hold ? way : way + angleDiff(way, face) * smoothstep(0, 1, (k - hold) / (1 - hold));
+};
 const Ease = {
   linear: (t) => t,
   inOut: (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2),
@@ -57,6 +65,10 @@ const DEVICE = (() => {
   const mobile = (touch && small) || phoneUA;
   return { touch, mobile, lowMem: (navigator.deviceMemory || 8) <= 3, dpr: window.devicePixelRatio || 1 };
 })();
+/* a phone held upright: the picture is about half as wide as it is tall, so a two-person shot composed for a wide screen cuts somebody off at the edge */
+const isTall = () => window.innerHeight > window.innerWidth * 1.1;
+/* a phone held sideways: the picture is only ~390 px high and the dialogue box takes a quarter of it, so whatever stands low in a shot is hidden behind the box */
+const isShort = () => window.innerWidth > window.innerHeight && window.innerHeight < 520;
 
 /* ---------- game-time tasks (tweens / waits that pause with the game) ---------- */
 const Tasks = {

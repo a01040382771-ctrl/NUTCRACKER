@@ -316,22 +316,39 @@ function buildMansion(scene) {
     S.satin.add(bgeo, pinkV, TRS(-12.84, 0, 0, 0, -Math.PI / 2, 0));
     const topCurve = []; for (let i = 0; i <= 24; i++) { const z = lerp(1.0, 4.2, i / 24); topCurve.push([-12.71, 1.5 + 0.32 * Math.sin(Math.PI * (i / 24)), z]); }
     S.gold.add(tubeGeo(topCurve, 0.04, 48, 6), gold);
-    for (let r = 0; r < 2; r++) for (let i = 0; i < 6; i++) { const z = 1.45 + i * 0.46 + (r % 2) * 0.23; const y = 1.05 + r * 0.26; S.satin.add(GEO.sph(6, 4), pinkD, TRS(-12.58, y, z, 0, 0, 0, 0.035)); }
+    // the buttons of the back sit in its front face (x = -12.79), not in the air in front of it; the ones behind the red cushion are left out
+    for (let r = 0; r < 2; r++) for (let i = 0; i < 6; i++) {
+      const z = 1.45 + i * 0.46 + (r % 2) * 0.23, y = 1.05 + r * 0.26;
+      if (z > 1.17 && z < 1.77 && y < 1.27) continue;
+      S.satin.add(GEO.sph(8, 6), pinkD, TRS(-12.782, y, z, 0, 0, 0, 0.033, 0.033, 0.026));
+    }
     for (const z of [1.0, 4.2]) {
       S.satin.add(GEO.cyl(16), pinkV, TRS(-12.15, 1.0, z, 0, 0, Math.PI / 2, 0.17, 1.15, 0.17));
       S.satin.add(roundBox(1.1, 0.4, 0.2, 0.06, 2), pinkV, TRS(-12.15, 0.78, z));
       S.gold.add(GEO.torus(0.13, 0.03, 6, 18), gold, TRS(-11.57, 1.0, z, 0, Math.PI / 2, 0));
     }
-    S.satin.add(roundBox(0.18, 0.55, 0.55, 0.14, 3), '#8a2140', TRS(-12.42, 1.02, 1.75, 0, 0, -0.25));
-    S.satin.add(roundBox(0.18, 0.5, 0.5, 0.13, 3), '#a9c8ea', TRS(-12.42, 1.0, 3.45, 0, 0, -0.22));
-    for (const [y, z] of [[1.28, 1.5], [1.28, 2.0], [0.76, 1.5], [0.76, 2.0]]) S.gold.add(GEO.sph(6, 4), gold, TRS(-12.36, y, z, 0, 0, 0, 0.035));
+    // the red cushion: stuffed and buttoned, with gold piping and tassels, standing in the corner by the right arm and leaning against the back (its pose is worked out
+    // so that it touches the back and the seat: no gap, no overlap)
+    {
+      const o = { w: 0.54, h: 0.5, d: 0.2, color: '#b52d4c', gold }, R = TRS(0, 0, 0, 0, 0, 0.24).multiply(TRS(0, 0, 0, 0, Math.PI / 2 - 0.12, 0));
+      const [dx, dy] = pillowRest(pillowGeo(o.w, o.h, o.d, o), R, -12.786, 0.731);
+      addPillow(S.satin, S.gold, TRS(dx, dy, 1.46).multiply(R), o);
+    }
     boxC(-12.86, -11.55, 1.15, 4.05, 0.72);
     boxC(-12.86, -12.5, 0.85, 4.35, 1.85, 0, false);
     boxC(-12.86, -11.55, 0.8, 1.17, 1.17); boxC(-12.86, -11.55, 4.03, 4.4, 1.17);
     {
       const pivot = new THREE.Group(), inner = new THREE.Group(); pivot.position.set(-12.15, 0, 2.6); inner.position.set(12.15, 0, -2.6); pivot.add(inner);
       for (const k in S) inner.add(S[k].build({ cast: true, receive: true, name: `settee-${k}` }));
-      scene.add(pivot); W.settee = { pivot, home: pivot.position.clone() };
+      // the blue cushion is a piece of its own as well: in the last scene it is laid flat under Clara's head
+      const cb = new Batch(MAT.satin), ob = { w: 0.5, h: 0.46, d: 0.18, color: '#a9c8ea', gold: '#f4efe4', tassels: false, pipeR: 0.01 };
+      addPillow(cb, null, TRS(0, 0, 0, 0, Math.PI / 2 + 0.1, 0), ob);
+      const cushion = cb.build({ cast: true, receive: true, name: 'settee-cushion' });
+      {   // it too leans against the back in its corner (the one by the left arm), touching the back and the seat
+        const R = TRS(0, 0, 0, 0, 0, 0.22).multiply(TRS(0, 0, 0, 0, Math.PI / 2 + 0.1, 0)), [dx, dy] = pillowRest(pillowGeo(ob.w, ob.h, ob.d, ob), R, -12.786, 0.731);
+        cushion.position.set(dx, dy, 3.74); cushion.rotation.z = 0.22; inner.add(cushion);
+      }
+      scene.add(pivot); W.settee = { pivot, home: pivot.position.clone(), inner, cushion, cushionHome: { p: cushion.position.clone(), r: cushion.rotation.clone() } };
     }
     // tea table with cakes
     const tx = -8.4, tz = 5.3;
@@ -552,6 +569,7 @@ function buildMansion(scene) {
       B.pop();
     });
     boxC(-3.95, -2.25, -6.95, -3.3, 0.7); boxC(2.2, 3.95, -6.95, -3.25, 0.7);
+    W.giftBoxes = gifts.map(([x, z, w, h, d, rot], i) => ({ x, z, hw: w / 2, hd: d / 2, rot, top: (i === 10 ? 0.5 : 0) + h + 0.12 }));   // (with their bows) so that nothing on the tree hangs into them
   }
 
   /* ---------------- Drosselmeyer's gift ---------------- */
@@ -581,7 +599,7 @@ function buildMansion(scene) {
   }
 
   /* ---------------- the Christmas tree ---------------- */
-  W.tree = buildTree();
+  W.tree = buildTree(W.giftBoxes.map((o) => ({ ...o, z: o.z + 6.0 })));   // (the tree stands at z = -6)
   W.tree.group.position.set(0, 0, -6.0);
   scene.add(W.tree.group);
   W.tree.col = circC(0, -6.0, 2.5, 9, 0, false);
@@ -621,7 +639,32 @@ function buildMansion(scene) {
 }
 
 /* ---------------- the tree ---------------- */
-function buildTree() {
+/* One tier's leaves, read back from its (deformed) lathe grid: 64 rings round the axis, one vertex per profile point on every ring.
+   That grid is the mesh that is drawn, so whatever is placed from it sits on the real surface: where a lobe reaches furthest (tip), where the underside is lowest (lip),
+   how high the top surface is at a given radius. Angles are measured from +z towards +x, like the lathe itself. */
+function tierSurface(geo) {
+  const { points, segments, phiStart } = geo.parameters, np = points.length, P = geo.attributes.position;
+  let jTip = 0, jLip = 0, jTop = 0;
+  for (let j = 1; j < np; j++) { if (points[j].x > points[jTip].x) jTip = j; if (points[j].y < points[jLip].y) jLip = j; if (points[j].y > points[jTop].y) jTop = j; }
+  const at = (a, j) => {
+    const u = ((((a - phiStart) % TAU) + TAU) % TAU) / TAU * segments, s = Math.min(segments - 1, Math.floor(u)), t = u - s, i0 = s * np + j, i1 = (s + 1) * np + j;
+    return V3(lerp(P.getX(i0), P.getX(i1), t), lerp(P.getY(i0), P.getY(i1), t), lerp(P.getZ(i0), P.getZ(i1), t));
+  };
+  const rad = (v) => Math.hypot(v.x, v.z), dir = jTop < jTip ? 1 : -1;
+  return {
+    tip: (a) => at(a, jTip), lip: (a) => at(a, jLip), tipR: (a) => rad(at(a, jTip)),
+    /* the height of the top surface at radius rho, walking from the apex out to the tip */
+    topY(a, rho) {
+      let prev = at(a, jTop);
+      for (let j = jTop + dir; ; j += dir) {
+        const cur = at(a, j);
+        if (rad(cur) >= rho || j === jTip) return lerp(prev.y, cur.y, clamp((rho - rad(prev)) / Math.max(1e-6, rad(cur) - rad(prev)), 0, 1));
+        prev = cur;
+      }
+    },
+  };
+}
+function buildTree(boxes = []) {
   const group = new THREE.Group();
   const nb = new Batch(MAT.needles), gb = new Batch(MAT.gold), pb = new Batch(MAT.porcelain), glow = new Batch(MAT.glow), sb = new Batch(MAT.satin);
   const skirt = lathe([[0.0, 0.07], [1.5, 0.06], [1.95, 0.03], [2.05, 0.0]], 64, 0);
@@ -630,21 +673,21 @@ function buildTree() {
   const sr = new THREE.TorusGeometry(2.04, 0.035, 6, 96); sr.rotateX(Math.PI / 2);
   deform(sr, (v) => { const a = Math.atan2(v.x, v.z); const k = 1 + 0.05 * Math.sin(a * 16); v.x *= k; v.z *= k; v.y += 0.03 * Math.sin(a * 16 + 1); });
   gb.add(sr, '#d9ad5a', TRS(0, 0.02, 0));
-  nb.add(GEO.cyl(10), '#5a3221', TRS(0, 0.5, 0, 0, 0, 0, 0.22, 1.0, 0.22));
-  const tiers = 7, info = [];
+  nb.add(GEO.cyl(10), '#5a3221', TRS(0, 0.6, 0, 0, 0, 0, 0.22, 1.2, 0.22));
+  const tiers = 7, info = [], tierGeos = [], decor = [];   // decor: every decoration (kind, place, size), for tools/tree-audit.cjs
   const dark = new THREE.Color('#1c4334'), mid = new THREE.Color('#2f6a4e'), tip = new THREE.Color('#6fa577');
   for (let i = 0; i < tiers; i++) {
     const t = i / (tiers - 1);
-    const yb = 0.78 + i * 0.75, R = lerp(2.3, 0.5, Math.pow(t, 0.92)), h = lerp(1.5, 1.05, t);
+    const yb = (i === 0 ? 0.88 : 0.78 + i * 0.75), R = lerp(2.3, 0.5, Math.pow(t, 0.92)), h = lerp(1.5, 1.05, t);   // (the lowest tier stands a hand higher: the toy train, a hand and a half tall, runs under its branches)
     info.push({ yb, R, h });
     const prof = [[0.04, yb + h], [R * 0.3, yb + h * 0.66], [R * 0.66, yb + h * 0.3], [R * 0.92, yb + 0.06], [R, yb - 0.04], [R * 0.9, yb - 0.12], [R * 0.55, yb + 0.02], [0.15, yb + 0.28]];
-    const geo = lathe(prof, 64, 22);
+    const geo = lathe(prof, 64, 22); tierGeos.push(geo);
     const nbr = Math.round(10 + R * 5.5);
     deform(geo, (v) => {
       const a = Math.atan2(v.x, v.z), r = Math.hypot(v.x, v.z), w = smoothstep(R * 0.35, R, r);
       const bump = 0.12 * Math.sin(a * nbr + i * 1.3) + 0.06 * Math.sin(a * nbr * 2.13 + i);
       const k = 1 + bump * w; v.x *= k; v.z *= k;
-      v.y -= w * w * 0.12 * (0.5 + 0.5 * Math.sin(a * nbr + i * 1.3));
+      v.y -= w * w * (i === 0 ? 0.06 : 0.12) * (0.5 + 0.5 * Math.sin(a * nbr + i * 1.3));   // (the lowest tier droops half as far: the toy train runs under it)
     });
     nb.add(geo, (x, y, z) => {
       const r = Math.hypot(x, z), w = smoothstep(R * 0.3, R * 1.05, r), a = Math.atan2(x, z);
@@ -653,60 +696,114 @@ function buildTree() {
       return c;
     });
   }
-  // garlands: gold beads and pearls
-  const env = (y) => { for (const ti of info) if (y >= ti.yb - 0.05 && y <= ti.yb + ti.h) { const k = (y - ti.yb) / ti.h; return lerp(ti.R * 0.92, 0.1, Math.pow(k, 0.8)); } return 0.2; };
-  for (const [off, col, rad] of [[0, '#e7c26a', 0.03], [Math.PI, '#fff6ea', 0.026]]) {
-    const pts = [];
-    for (let i = 0; i <= 140; i++) {
-      const s = i / 140, y = 0.95 + s * 4.9, a = s * TAU * 3.2 + off;
-      const r = Math.max(0.25, env(y) * 0.98 + 0.06);
-      pts.push(new THREE.Vector3(Math.sin(a) * r, y - 0.05, Math.cos(a) * r));
+  /* ---- the leaves, read tier by tier, so that everything hangs on the OUTSIDE of the branches: from the tips of the lobes, or lying on the top of them ---- */
+  const surf = tierGeos.map(tierSurface);
+  const nbrOf = (ti) => Math.round(10 + info[ti].R * 5.5);   // lobes round tier ti (the deformation above)
+  const lobeUsed = info.map(() => new Set());
+  /* the angle of the lobe tip nearest `a` (the tips are where the leaves reach furthest out and down); a lobe that already carries something is skipped, and so is one whose
+     hanging place would touch a present (`fits`); null when none will do. (The second, finer bump of the deformation moves a lobe's real tip a little to one side of where the
+     main one peaks: the angle returned is where the leaves reach furthest.) */
+  const lobeAt = (ti, a, fits) => {
+    const nl = nbrOf(ti), m0 = Math.round((a * nl - Math.PI / 2 + 1.3 * ti) / TAU), key = (m) => ((m % nl) + nl) % nl;
+    for (let d = 0; d < nl; d++) {
+      const m = m0 + (d === 0 ? 0 : d % 2 ? (d + 1) / 2 : -d / 2);
+      if (lobeUsed[ti].has(key(m))) continue;
+      const a0 = (Math.PI / 2 - 1.3 * ti + TAU * m) / nl, w = TAU / nl;
+      let best = a0, br = surf[ti].tipR(a0);
+      for (let q = -12; q <= 12; q++) { const a1 = a0 + (q / 12) * 0.45 * w, r1 = surf[ti].tipR(a1); if (r1 > br) { br = r1; best = a1; } }
+      if (fits && !fits(best)) continue;
+      lobeUsed[ti].add(key(m));
+      return best;
     }
-    const curve = new THREE.CatmullRomCurve3(pts);
-    const tg = new THREE.TubeGeometry(curve, 420, rad, 6);
-    const P = tg.attributes.position, tmp = new THREE.Vector3();
-    for (let i = 0; i <= 420; i++) {
-      const c = curve.getPointAt(i / 420), k = 0.55 + 0.45 * Math.abs(Math.sin(i * 0.9));
-      for (let j = 0; j <= 6; j++) { const idx = i * 7 + j; tmp.fromBufferAttribute(P, idx).sub(c).multiplyScalar(k).add(c); P.setXYZ(idx, tmp.x, tmp.y, tmp.z); }
+    return null;
+  };
+  /* does a ball of radius r at p (the tree's own coordinates) stay clear of the presents standing round the tree? */
+  const clear = (p, r) => boxes.every((o) => { const dx = p.x - o.x, dz = p.z - o.z, c = Math.cos(o.rot), s = Math.sin(o.rot), lx = dx * c - dz * s, lz = dx * s + dz * c; return !(Math.abs(lx) < o.hw + r && Math.abs(lz) < o.hd + r && p.y - r < o.top); });
+  const wire = (x, y0, y1, z) => gb.add(GEO.cyl(4), '#d9ad5a', TRS(x, (y0 + y1) / 2, z, 0, 0, 0, 0.004, y1 - y0, 0.004));   // a hanger: thin gold thread
+  // garlands: gold beads on one tier and pearls on the next, lying along the lobe tips and sagging a little between them
+  const beads = (pts, rad) => {
+    const curve = new THREE.CatmullRomCurve3(pts), segs = Math.max(8, Math.round(curve.getLength() / 0.03)), tg = new THREE.TubeGeometry(curve, segs, rad, 5);
+    const P = tg.attributes.position, tmp = V3();
+    for (let i = 0; i <= segs; i++) {
+      const c = curve.getPointAt(i / segs), k = 0.55 + 0.45 * Math.abs(Math.sin(i * Math.PI / 3));
+      for (let j = 0; j <= 5; j++) { const idx = i * 6 + j; tmp.fromBufferAttribute(P, idx).sub(c).multiplyScalar(k).add(c); P.setXYZ(idx, tmp.x, tmp.y, tmp.z); }
     }
     tg.computeVertexNormals();
-    gb.add(tg, col);
+    return tg;
+  };
+  for (let ti = 0; ti < 6; ti++) {
+    const gold = ti % 2 === 0, rad = gold ? 0.03 : 0.026, nl = nbrOf(ti), tips = [], pts = [];
+    for (let m = -nl; m <= nl; m++) { const a0 = (Math.PI / 2 - 1.3 * ti + TAU * m) / nl; if (Math.abs(a0) > 2.4) continue; let best = a0, br = surf[ti].tipR(a0); for (let q = -12; q <= 12; q++) { const a1 = a0 + (q / 12) * 0.45 * TAU / nl, r1 = surf[ti].tipR(a1); if (r1 > br) { br = r1; best = a1; } } tips.push(surf[ti].tip(best)); }
+    tips.forEach((T, q) => {
+      const last = q === tips.length - 1;
+      for (let j = 0; j < (last ? 1 : 3); j++) { const t = j / 3, p = last ? T.clone() : T.clone().lerp(tips[q + 1], t); p.y += 0.04 - 0.07 * Math.sin(Math.PI * t); pts.push(p); }
+    });
+    gb.add(beads(pts, rad), gold ? '#e7c26a' : '#fff6ea');
+    for (let q = 0; q < pts.length; q += 2) decor.push({ k: 'garland', p: [pts[q].x, pts[q].y, pts[q].z], r: rad });
   }
-  // candles on branch tips
-  const tipPos = (ti, a, f = 0.95) => { const I = info[ti]; return new THREE.Vector3(Math.sin(a) * I.R * f, I.yb + 0.02, Math.cos(a) * I.R * f); };
+  // candles standing on the branches, a hand's width in from the tips
   const lightList = [];
   for (let i = 0; i < 16; i++) {
     const ti = i % 6, a = (i * 2.399 + ti) % TAU - Math.PI; if (Math.abs(a) > 2.3) continue;
-    const p = tipPos(ti, a, 0.86);
-    pb.add(GEO.cyl(8), '#fbf5ea', TRS(p.x, p.y + 0.12, p.z, 0, 0, 0, 0.032, 0.2, 0.032));
-    glow.add(GEO.sph(6, 4), '#ffd27a', TRS(p.x, p.y + 0.27, p.z, 0, 0, 0, 0.022, 0.05, 0.022));
-    lightList.push({ p: [p.x, p.y + 0.28, p.z], c: '#ffcf7a', s: 0.7, tw: 0.35 });
+    const rho = surf[ti].tipR(a) * 0.84, x = Math.sin(a) * rho, z = Math.cos(a) * rho, by = surf[ti].topY(a, rho) - 0.03;
+    pb.add(GEO.cyl(8), '#fbf5ea', TRS(x, by + 0.1, z, 0, 0, 0, 0.032, 0.2, 0.032));
+    glow.add(GEO.sph(6, 4), '#ffd27a', TRS(x, by + 0.25, z, 0, 0, 0, 0.022, 0.05, 0.022));
+    lightList.push({ p: [x, by + 0.26, z], c: '#ffcf7a', s: 0.7, tw: 0.35 });
+    decor.push({ k: 'candle', p: [x, by + 0.16, z], r: 0.03 });
   }
-  // fairy lights
+  // fairy lights, lying just above the leaves (the random numbers are drawn in the same order as ever)
   for (let i = 0; i < 120; i++) {
-    const ti = Math.floor(rnd(0, tiers)), I = info[ti], a = rnd(-2.6, 2.6), f = rnd(0.55, 1.0);
-    const r = I.R * f * (1 + 0.1 * Math.sin(a * (10 + I.R * 5.5)));
-    const y = I.yb + (1 - f) * I.h * 0.55 + 0.03;
-    lightList.push({ p: [Math.sin(a) * r, y, Math.cos(a) * r], c: pick(['#fff0c4', '#ffd27a', '#ffd27a', '#ffb7c8', '#bfe0ff']), s: rnd(0.28, 0.45), tw: 0.7 });
+    const ti = Math.floor(rnd(0, tiers)), a0 = rnd(-2.6, 2.6), f = lerp(0.74, 1.0, (rnd(0.55, 1.0) - 0.55) / 0.45), S = surf[ti];   // (towards the outer half: the tier above hangs over the inner part of each tier)
+    /* the string lies over the lobe nearest to where it was drawn, on the part that hangs furthest out and down (not in the hollow between two lobes, where the leaves on either side would hide it) */
+    let a = a0, top = 9; for (let q = -6; q <= 6; q++) { const a1 = a0 + (q / 6) * (Math.PI / nbrOf(ti)), y1 = S.topY(a1, S.tipR(a1) * f); if (y1 < top) { top = y1; a = a1; } }
+    const rho = S.tipR(a) * f;
+    const c = pick(['#fff0c4', '#ffd27a', '#ffd27a', '#ffb7c8', '#bfe0ff']), sz = rnd(0.28, 0.45), p = [Math.sin(a) * rho, S.topY(a, rho) + 0.055, Math.cos(a) * rho];
+    lightList.push({ p, c, s: sz, tw: 0.7 });
+    decor.push({ k: 'light', p, r: 0.03 });
   }
   const lights = makeGlowPoints(lightList, { boost: 1 });
-  // baubles (instanced, glossy)
+  // baubles (instanced, glossy): each hangs from the tip of a lobe on a thread, under a little gold cap
   const orn = [];
   const ornCols = ['#e3b85c', '#a3203c', '#f4b6c6', '#a9c8ea', '#fff3e2', '#d8dce6', '#e3b85c', '#a3203c'];
   info.forEach((I, ti) => {
     const n = Math.round(4 + I.R * 4.2);
     for (let k = 0; k < n; k++) {
       const a = (k / n) * TAU + ti * 0.7 + rnd(-0.15, 0.15) - Math.PI; if (Math.abs(a) > 2.4) continue;
-      const p = tipPos(ti, a, 0.9); p.y -= 0.12;
-      orn.push({ p, s: rnd(0.085, 0.14), c: ornCols[(k + ti * 3) % ornCols.length] });
+      const s = rnd(0.085, 0.14), al = lobeAt(ti, a, (g) => { const T0 = surf[ti].tip(g); return clear(V3(T0.x, T0.y - s - 0.045, T0.z), s + 0.04); });
+      if (al === null) continue;
+      const T = surf[ti].tip(al), p = V3(T.x, T.y - s - 0.045, T.z);
+      orn.push({ p, s, c: ornCols[(k + ti * 3) % ornCols.length] });
+      gb.add(GEO.cyl(8), '#d9ad5a', TRS(p.x, p.y + s + 0.008, p.z, 0, 0, 0, s * 0.36, 0.03, s * 0.36));
+      wire(T.x, p.y + s + 0.023, T.y + 0.01, T.z);
+      decor.push({ k: 'bauble', p: [p.x, p.y, p.z], r: s });
     }
   });
   const im = new THREE.InstancedMesh(GEO.sph(16, 12), MAT.ornament, orn.length);
   const dmy = new THREE.Object3D(), cc = new THREE.Color();
   orn.forEach((o, i) => { dmy.position.copy(o.p); dmy.scale.setScalar(o.s); dmy.updateMatrix(); im.setMatrixAt(i, dmy.matrix); im.setColorAt(i, cc.set(o.c)); });
   im.castShadow = true; im.receiveShadow = true;
-  // little gold stars and satin bows hanging
-  info.forEach((I, ti) => { for (let k = 0; k < 3; k++) { const a = (k - 1) * 0.9 + ti * 0.37; const p = tipPos(ti, a, 0.8); if (ti % 2) gb.add(starGeo(0.09, 0.04, 0.03, 0.015), '#f0c868', TRS(p.x, p.y - 0.16, p.z, 0, a, 0)); else { for (const s of [-1, 1]) sb.add(GEO.torus(0.05, 0.018, 6, 12), '#8a2140', TRS(p.x + s * 0.05 * Math.cos(a), p.y - 0.06, p.z - s * 0.05 * Math.sin(a), 0, a, s * 0.5, 1, 0.7, 0.5)); } } });
+  // little gold stars and satin bows, hung from the tips of the lobes the baubles do not use
+  info.forEach((I, ti) => {
+    for (let k = 0; k < 3; k++) {
+      const a = lobeAt(ti, (k - 1) * 0.9 + ti * 0.37, (g) => { const T0 = surf[ti].tip(g); return clear(V3(T0.x, T0.y - 0.1, T0.z), 0.13); });
+      if (a === null) continue;
+      const T = surf[ti].tip(a), ux = Math.sin(a), uz = Math.cos(a), cx = T.x + ux * 0.03, cz = T.z + uz * 0.03;
+      if (ti % 2) {
+        const y = T.y - 0.13;
+        gb.add(starGeo(0.09, 0.04, 0.03, 0.015), '#f0c868', TRS(cx, y, cz, 0, a, 0));
+        wire(cx, y + 0.085, T.y + 0.01, cz);
+        decor.push({ k: 'star', p: [cx, y, cz], r: 0.08 });
+      } else {
+        const y = T.y - 0.07;
+        for (const s of [-1, 1]) {
+          const x = cx + s * 0.05 * Math.cos(a), z = cz - s * 0.05 * Math.sin(a);
+          sb.add(GEO.torus(0.05, 0.018, 6, 12), '#8a2140', TRS(x, y, z, 0, a, s * 0.5, 1, 0.7, 0.5));
+          decor.push({ k: 'bow', p: [x, y, z], r: 0.05 });
+        }
+        sb.add(GEO.sph(8, 6), '#8a2140', TRS(cx, y, cz, 0, 0, 0, 0.024));
+      }
+    }
+  });
   [nb, gb, pb, sb].forEach((b) => group.add(b.build()));
   group.add(glow.build({ cast: false }), im, lights);
   // topper star
@@ -720,7 +817,7 @@ function buildTree() {
   group.add(rays);
   const halo = makeGlowPoints([{ p: [0, topY, 0.1], c: '#ffd98a', s: 3.2, tw: 0.1 }], { boost: 0 });
   group.add(halo);
-  return { group, topper, topMat, rays, halo, lights, info, topY, lit: 0 };
+  return { group, topper, topMat, rays, halo, lights, info, topY, lit: 0, decor };
 }
 
 /* ---------------- toy train ---------------- */

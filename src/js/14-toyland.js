@@ -9,7 +9,7 @@ const TOY = {
 };
 
 function buildToyland(root) {
-  const W = { root, colliders: [], dyn: [], props: {}, gates: [], glowList: [], spots: {}, beacons: [] };
+  const W = { root, colliders: [], dyn: [], props: {}, gates: [], glowList: [], spots: {}, beacons: [], treeDecor: [] };   // treeDecor: the baubles on the toy trees (for tools/tree-audit.cjs)
   const B = {
     felt: new Batch(MAT2.felt), wood: new Batch(MAT.wood), gloss: new Batch(MAT.gloss), gold: new Batch(MAT.gold), glow: new Batch(MAT.glow),
     satin: new Batch(MAT.satin), marble: new Batch(MAT.marble), blocks: new Batch(MAT.blocks), porcelain: new Batch(MAT.porcelain),
@@ -44,11 +44,18 @@ function buildToyland(root) {
   const toyTree = (x, z, h = 3.2, col = '#3f7a5c', withCol = true) => {
     B.wood.add(GEO.cyl(10), '#7a4a30', TRS(x, h * 0.12, z, 0, 0, 0, 0.12 * h / 3, h * 0.24, 0.12 * h / 3));
     B.gold.add(GEO.cyl(16), '#d9ad5a', TRS(x, 0.05, z, 0, 0, 0, 0.42 * h / 3, 0.1, 0.42 * h / 3));
-    const c0 = new THREE.Color(col), c1 = c0.clone().offsetHSL(0, -0.05, 0.12);
+    const c0 = new THREE.Color(col), c1 = c0.clone().offsetHSL(0, -0.05, 0.12), cones = [];
     for (let k = 0; k < 3; k++) {
       const r = (0.95 - k * 0.24) * h / 3, y = h * (0.28 + k * 0.2), hh = h * 0.34;
+      cones.push([x, y, z, r, hh]);
       B.cloth.add(GEO.cone(14), (vx, vy) => c0.clone().lerp(c1, vy + 0.5), TRS(x, y + hh / 2, z, 0, k * 0.4, 0, r, hh, r));
-      for (let i = 0; i < 5; i++) { const a = i * 1.26 + k; B.gloss.add(GEO.sph(6, 4), pick(['#e65c78', '#fbf1e2', '#7fb0e0', '#f2c14e']), TRS(x + Math.sin(a) * r * 0.82, y + hh * 0.18, z + Math.cos(a) * r * 0.82, 0, 0, 0, 0.07 * h / 3)); }
+      /* the baubles lie ON the outside of the cone, one on each of five of its ridges (the cone has 14 faces, turned by k * 0.4), a fifth of the way up, 95 % of a radius out of the surface: not sunk into it */
+      for (let i = 0; i < 5; i++) {
+        const sz = 0.07 * h / 3, step = TAU / 14, a = Math.round((i * 1.26 + k - k * 0.4) / step) * step + k * 0.4, len = Math.hypot(hh, r);
+        const rho = r * 0.8 + (hh / len) * 0.95 * sz, py = y + 0.2 * hh + (r / len) * 0.95 * sz, bx = x + Math.sin(a) * rho, bz = z + Math.cos(a) * rho;
+        B.gloss.add(GEO.sph(6, 4), pick(['#e65c78', '#fbf1e2', '#7fb0e0', '#f2c14e']), TRS(bx, py, bz, 0, 0, 0, sz));
+        W.treeDecor.push({ k: 'bauble', p: [bx, py, bz], r: sz, cone: [x, y, z, r, hh], cones });
+      }
     }
     B.gold.add(starGeo(0.18, 0.08, 0.05, 0.02), '#ffd77a', TRS(x, h * 0.96 + 0.12, z));
     if (withCol) circC(x, z, 0.36 * h / 3, h);

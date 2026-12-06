@@ -398,67 +398,335 @@ function faceTex(kind, expr) {
   return toTex(cv);
 }
 
-/* ---- the Nutcracker's lacquered painted face ---- */
-function nutFaceTex(open) {
-  const s = 512, cv = makeCanvas(s, s), c = cv.getContext('2d');
-  c.fillStyle = '#f6d3b6'; c.fillRect(0, 0, s, s);
-  const gl = c.createRadialGradient(256, 220, 20, 256, 256, 260);
-  gl.addColorStop(0, 'rgba(255,240,226,0.7)'); gl.addColorStop(1, 'rgba(255,240,226,0)');
-  c.fillStyle = gl; c.fillRect(0, 0, s, s);
-  for (const sx of [-1, 1]) {
-    const g = c.createRadialGradient(256 + sx * 118, 318, 6, 256 + sx * 118, 318, 46);
-    g.addColorStop(0, 'rgba(222,64,84,0.95)'); g.addColorStop(0.65, 'rgba(222,64,84,0.75)'); g.addColorStop(1, 'rgba(222,64,84,0)');
-    c.fillStyle = g; c.fillRect(256 + sx * 118 - 50, 268, 100, 100);
+/* ---- the Nutcracker: the measures his textures and his builder share (metres, in his own coordinates) ---- */
+const NUT = {
+  HIP: 0.695,                                  // his body hangs from this height (his hips; his feet stand on the floor)
+  OVAL: 0.82,                                  // the coat is an oval: depth ÷ width
+  BACK: 0.2,                                   // how far behind the middle of his body his back is (the depth of his coat at the chest)
+  /* the coat: [radius, height] from the hem up to the collar, in his body's coordinates (the first point is the middle of the underside) */
+  COAT: [[0.0, -0.15], [0.215, -0.15], [0.243, -0.12], [0.231, -0.06], [0.197, 0.0], [0.162, 0.05], [0.18, 0.14], [0.215, 0.26], [0.222, 0.36], [0.2, 0.445], [0.14, 0.49], [0.085, 0.512]],
+  COAT_Y: [-0.4, 0.52],                        // the heights his coat texture covers (the tails hang below the coat's own hem)
+  FACE: { r: 0.23, spread: 0.46 },
+  /* plain patches of his textures that parts without a painted place of their own borrow (so that they share the mesh, and the draw call, of the painted part): a white strip along the bottom of
+     the coat texture (satin, ruffles, belt …: [u0, v0, u1, v1]), a dark red texel in the corner of the face texture (the roof of the mouth: [u, v]), a plain felt patch of the hat texture (the peak) */
+  WHITE: [0.46, 0.0, 0.54, 0.03], ROOF: [0.985, 0.015], FELT: [0.0, 0.3, 0.03, 0.6],             // the front of his head is projected straight onto the face texture: x and y in metres ÷ r × spread, round the middle (0.5, 0.5)
+};
+/* the radius of the coat at height y */
+function nutCoatR(y) {
+  const C = NUT.COAT;
+  for (let i = 2; i < C.length; i++) if (y <= C[i][1]) { const a = C[i - 1], b = C[i]; return lerp(a[0], b[0], clamp((y - a[1]) / (b[1] - a[1]), 0, 1)); }
+  return C[C.length - 1][0];
+}
+/* a small deterministic random generator of his own: his textures must not take numbers from the game's (the order of those numbers is part of how the rooms are laid out) */
+function nutRng(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
+
+/* ---- the Nutcracker's coat: burgundy velvet, an ivory placket with two columns of buttons, gold frogging across the chest, gold piping at the hem and down the back.
+   The coat is a lathe (u round it, 0.5 at the front; v the height over NUT.COAT_Y), so everything is drawn through P(x, y): a point on the front of the coat. ---- */
+function nutCoatTex() {
+  const W = 768, H = 768, cv = makeCanvas(W, H), c = cv.getContext('2d'), r = nutRng(77);
+  const Y0 = NUT.COAT_Y[0], Y1 = NUT.COAT_Y[1];
+  const P = (x, y) => [(0.5 + Math.asin(clamp(x / Math.max(0.06, nutCoatR(Math.min(y, 0.51))), -1, 1)) / TAU) * W, (1 - (y - Y0) / (Y1 - Y0)) * H];
+  const Pb = (x, y) => [(((Math.PI - Math.asin(clamp(x / Math.max(0.06, nutCoatR(Math.min(y, 0.51))), -1, 1))) / TAU) % 1) * W, (1 - (y - Y0) / (Y1 - Y0)) * H];   // a point on the back (x > 0 is his left)
+  /* ground: velvet, a little lighter over the chest, darker towards the hem and under the arms */
+  const g = c.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#8c1a33'); g.addColorStop(0.42, '#8a1730'); g.addColorStop(0.7, '#7c1228'); g.addColorStop(1, '#5e0c1e');
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  for (let i = 0; i < 2600; i++) {   // the nap of the velvet: short light and dark strokes
+    const x = r() * W, y = r() * H, l = 6 + r() * 12, a = Math.PI / 2 + (r() - 0.5) * 0.5;
+    c.strokeStyle = r() < 0.5 ? 'rgba(210,90,110,0.07)' : 'rgba(40,0,10,0.09)'; c.lineWidth = 1 + r();
+    c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); c.stroke();
   }
-  c.lineCap = 'round';
-  for (const sx of [-1, 1]) {
-    const x = 256 + sx * 80, y = 238;
-    c.fillStyle = '#ffffff'; c.beginPath(); c.ellipse(x, y, 34, 40, 0, 0, TAU); c.fill();
-    c.strokeStyle = '#1b0e0a'; c.lineWidth = 6; c.stroke();
-    c.fillStyle = '#3a5ea0'; c.beginPath(); c.arc(x + sx * -3, y - 2, 19, 0, TAU); c.fill();
-    c.fillStyle = '#0f0806'; c.beginPath(); c.arc(x + sx * -3, y - 2, 11, 0, TAU); c.fill();
-    c.fillStyle = '#ffffff'; c.beginPath(); c.arc(x - 6, y - 10, 5, 0, TAU); c.fill();
-    c.strokeStyle = '#1b0e0a'; c.lineWidth = 15;
-    c.beginPath(); c.moveTo(x - sx * 40, 176); c.quadraticCurveTo(x, 150, x + sx * 44, 182); c.stroke();
-    c.lineWidth = 3; c.strokeStyle = 'rgba(30,14,10,0.6)';
-    for (let k = -1; k <= 1; k++) { c.beginPath(); c.moveTo(x + k * 14, y + 42); c.lineTo(x + k * 16, y + 52); c.stroke(); }
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  const Q = W / 1024;
+  const braid = (w) => {   // the current path as gold braid: a dark underlay, the gold, a bright thread along it
+    w *= Q;
+    c.strokeStyle = '#7d4d18'; c.lineWidth = w + 2; c.stroke();
+    c.strokeStyle = '#dfb15a'; c.lineWidth = w; c.stroke();
+    c.strokeStyle = 'rgba(255,238,170,0.85)'; c.lineWidth = Math.max(1, w * 0.28); c.stroke();
+  };
+  const poly = (pts) => { c.beginPath(); pts.forEach((q, i) => (i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]))); c.closePath(); };
+  const curve = (f, a, b, n = 24) => { c.beginPath(); for (let i = 0; i <= n; i++) { const q = f(lerp(a, b, i / n)); i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]); } };
+  /* the ivory placket down the middle of the chest: wide at the chest, narrow at the waist; gold piping along both edges */
+  for (const sgn of [-1, 1]) {
+    const edge = (t) => { const y = lerp(0.495, 0.07, t); return P(sgn * lerp(0.052, 0.034, Math.pow(t, 0.8)), y); };
+    c.beginPath(); for (let i = 0; i <= 30; i++) { const q = edge(i / 30); i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]); }
+    const mid = P(0, 0.07), top = P(0, 0.495); c.lineTo(mid[0], mid[1]); c.lineTo(top[0], top[1]); c.closePath();
+    const pg = c.createLinearGradient(0, P(0, 0.5)[1], 0, P(0, 0.07)[1]); pg.addColorStop(0, '#fbf4e6'); pg.addColorStop(1, '#eadfc8');
+    c.fillStyle = pg; c.fill();
+    c.beginPath(); for (let i = 0; i <= 30; i++) { const q = edge(i / 30); i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]); } braid(3.2);
   }
-  // hair line under the hat
-  c.fillStyle = '#f4f0ea'; c.fillRect(0, 0, s, 70);
-  if (open) { c.fillStyle = '#4a1414'; c.fillRect(200, 470, 112, 42); }
+  /* four bars of gold frogging each side, each ending in a loop and a little olive toggle at the placket */
+  for (const sgn of [-1, 1]) for (let k = 0; k < 4; k++) {
+    const y = 0.405 - k * 0.07, x0 = 0.056 - k * 0.004, x1 = 0.138 - k * 0.012;
+    curve((t) => P(sgn * lerp(x0, x1, t), y + Math.sin(t * Math.PI) * 0.006), 0, 1, 20); braid(4);
+    curve((t) => P(sgn * lerp(x0, x1, t), y - 0.016 - Math.sin(t * Math.PI) * 0.004), 0, 1, 20); braid(2.6);
+    c.beginPath(); for (let i = 0; i <= 18; i++) { const a = (i / 18) * TAU, q = P(sgn * (x1 + 0.008 + Math.cos(a) * 0.012), y - 0.008 + Math.sin(a) * 0.014); i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]); } braid(2.4);
+    const t0 = P(sgn * (x0 + 0.002), y - 0.008); c.fillStyle = '#e6bb62'; c.beginPath(); c.ellipse(t0[0], t0[1], 12, 6.5, 0, 0, TAU); c.fill(); c.strokeStyle = '#7d4d18'; c.lineWidth = 1.5; c.stroke();
+  }
+  /* the two rings round the base of each button and the buttonholes are drawn with the buttons themselves; the gold collar line and the hem piping */
+  curve((t) => P(lerp(-0.2, 0.2, t), 0.488), 0, 1, 40); braid(3);
+  for (const y of [-0.142, -0.118]) { c.beginPath(); c.moveTo(0, (1 - (y - Y0) / (Y1 - Y0)) * H); c.lineTo(W, (1 - (y - Y0) / (Y1 - Y0)) * H); braid(y < -0.13 ? 4 : 2); }
+  /* the back: a gold seam down the middle, two buttons' rings at the waist, piping along the tails */
+  c.beginPath(); c.moveTo(1, 0); c.lineTo(1, H); braid(3); c.beginPath(); c.moveTo(W - 1, 0); c.lineTo(W - 1, H); braid(3);
+  for (const sgn of [-1, 1]) {
+    const e1 = (t) => Pb(sgn * 0.02, lerp(0.05, -0.4, t));
+    curve(e1, 0, 1, 20); braid(2.4);
+  }
+  /* a very fine weave over everything, so that the velvet is not flat */
+  c.globalAlpha = 0.05; c.strokeStyle = '#000';
+  for (let i = -H; i < W; i += 5) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i + H, H); c.stroke(); }
+  c.globalAlpha = 1;
+  c.fillStyle = '#ffffff'; c.fillRect(0, H * (1 - NUT.WHITE[3] - 0.01), W, H);                                              // the plain white strip the satin parts borrow (NUT.WHITE)
   return toTex(cv);
 }
 
-/* ---- the Nutcracker's white hair: one strip that runs round the back of his head, from one temple (u = 0) to the other (u = 1) ----
-   Its two end columns are the face texture's edge columns (skin, with the same white hair line across the top), so the seam
-   between the painted face and the hair does not show; the hair itself starts a little behind the temple. */
+/* ---- the Nutcracker's painted face. The front of his head is projected straight onto this picture (NUT.FACE: 2048 pixels to the metre both ways, the middle of the face at the middle
+   of the picture); everything is placed in metres on his face through F(x, y), y measured up from the middle of the head mesh. The nose, the brows and the cheeks are relief in the
+   head's own shape: here they only get their colour and shadow. The picture's outer margins stay plain skin, with the same wig line along the top: the hair texture's end columns match them. ---- */
+function nutFaceTex(open) {
+  const S = 1024, cv = makeCanvas(S, S), c = cv.getContext('2d'), r = nutRng(5);
+  const K = S * NUT.FACE.spread / NUT.FACE.r;                                      // pixels per metre
+  const F = (x, y) => [S / 2 + x * K, S / 2 - y * K];
+  const skin = '#f3cdb0', skinLt = '#fae0c8', skinDk = '#e3ad8e';
+  c.fillStyle = skin; c.fillRect(0, 0, S, S);
+  const glow = (x, y, rx, ry, col, a0, a1 = 0) => {   // a soft oval of colour
+    const [px, py] = F(x, y), g = c.createRadialGradient(px, py, 0, px, py, K * rx);
+    g.addColorStop(0, col.replace('A', a0)); g.addColorStop(1, col.replace('A', a1));
+    c.save(); c.translate(px, py); c.scale(1, ry / rx); c.translate(-px, -py); c.fillStyle = g; c.fillRect(px - K * rx, py - K * rx, 2 * K * rx, 2 * K * rx); c.restore();
+  };
+  /* light and shade of a face carved from wood and painted: bright forehead and cheekbones, warm shadow in the eye sockets, under the nose, round the mouth and along the jaw */
+  glow(0, 0.06, 0.2, 0.15, 'rgba(255,238,220,A)', 0.55);
+  glow(0, -0.09, 0.2, 0.09, 'rgba(206,140,112,A)', 0.18);
+  for (const sx of [-1, 1]) {
+    glow(sx * 0.076, 0.02, 0.05, 0.034, 'rgba(188,122,98,A)', 0.2);
+    glow(sx * 0.108, -0.054, 0.052, 0.04, 'rgba(228,92,98,A)', 0.5);                // the cheeks' rose
+    glow(sx * 0.108, -0.05, 0.026, 0.02, 'rgba(240,120,120,A)', 0.26);
+    glow(sx * 0.15, -0.02, 0.05, 0.09, 'rgba(190,128,102,A)', 0.2);                // the temples turn away into shade
+  }
+  glow(0, -0.056, 0.032, 0.026, 'rgba(232,112,106,A)', 0.36);                       // the tip of the nose catches the rose too
+  /* soft mottling of the brush (a hand-painted toy is never one flat colour), the faint grain of the wood under the paint, and fine speckle */
+  for (let i = 0; i < 150; i++) {
+    const x = r() * S, y = r() * S, rad = (14 + r() * 40), g = c.createRadialGradient(x, y, 0, x, y, rad), warm = r() < 0.5;
+    g.addColorStop(0, warm ? 'rgba(236,170,140,0.07)' : 'rgba(255,238,220,0.08)'); g.addColorStop(1, 'rgba(255,238,220,0)');
+    c.fillStyle = g; c.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+  c.lineWidth = 1.2;
+  for (let i = 0; i < 90; i++) {
+    const x = r() * S, y0 = r() * S, l = 80 + r() * 200; c.strokeStyle = r() < 0.5 ? 'rgba(190,130,100,0.09)' : 'rgba(255,240,224,0.1)';
+    c.beginPath(); c.moveTo(x, y0); c.bezierCurveTo(x + (r() - 0.5) * 18, y0 + l * 0.3, x + (r() - 0.5) * 18, y0 + l * 0.7, x + (r() - 0.5) * 10, y0 + l); c.stroke();
+  }
+  c.fillStyle = '#a46a4c';   // fine speckle (with his own random numbers: the game's stream is not touched, the rooms are laid out from it)
+  for (let i = 0; i < 1400; i++) { c.globalAlpha = 0.06 * r(); c.fillRect(r() * S, r() * S, 1.4, 1.4); }
+  c.globalAlpha = 1;
+  c.lineCap = 'round'; c.lineJoin = 'round';
+
+  /* the nose: a soft shadow down each side of the bridge, a pale light along its ridge, the two nostrils under the tip */
+  for (const sx of [-1, 1]) {
+    const [a0, b0] = F(sx * 0.024, 0.06), [a1, b1] = F(sx * 0.032, -0.04);
+    const g = c.createLinearGradient(a0, b0, a1, b1); g.addColorStop(0, 'rgba(170,100,80,0)'); g.addColorStop(0.5, 'rgba(170,100,80,0.2)'); g.addColorStop(1, 'rgba(170,100,80,0.05)');
+    c.strokeStyle = g; c.lineWidth = 0.012 * K; c.beginPath(); c.moveTo(a0, b0); c.quadraticCurveTo(F(sx * 0.026, 0.012)[0], F(sx * 0.026, 0.012)[1], a1, b1); c.stroke();
+    glow(sx * 0.0175, -0.0685, 0.012, 0.008, 'rgba(110,48,40,A)', 0.55);
+  }
+  const [rx0, ry0] = F(0, 0.07), [rx1, ry1] = F(0, -0.045);
+  const lg = c.createLinearGradient(rx0, ry0, rx1, ry1); lg.addColorStop(0, 'rgba(255,246,236,0)'); lg.addColorStop(0.5, 'rgba(255,246,236,0.3)'); lg.addColorStop(1, 'rgba(255,246,236,0.08)');
+  c.strokeStyle = lg; c.lineWidth = 0.01 * K; c.beginPath(); c.moveTo(rx0, ry0 + 0.02 * K); c.lineTo(rx1, ry1); c.stroke();
+  glow(0.004, -0.05, 0.011, 0.008, 'rgba(255,250,244,A)', 0.55);                    // a little light on the tip
+
+  /* the smile: soft creases from the wings of the nose down to the corners of the mouth, and the corners themselves */
+  for (const sx of [-1, 1]) {
+    c.strokeStyle = 'rgba(160,92,72,0.2)'; c.lineWidth = 0.004 * K;
+    c.beginPath(); const p0 = F(sx * 0.034, -0.07); c.moveTo(p0[0], p0[1]);
+    const p1 = F(sx * 0.086, -0.09), p2 = F(sx * 0.1, -0.124); c.quadraticCurveTo(p1[0], p1[1], p2[0], p2[1]); c.stroke();
+    c.strokeStyle = 'rgba(176,84,86,0.55)'; c.lineWidth = 0.0035 * K;
+    c.beginPath(); const m0 = F(sx * 0.082, -0.128), m1 = F(sx * 0.1, -0.12), m2 = F(sx * 0.108, -0.108); c.moveTo(m0[0], m0[1]); c.quadraticCurveTo(m1[0], m1[1], m2[0], m2[1]); c.stroke();
+  }
+  /* the lips, where the moustache leaves them bare: a soft rose line just above the mouth line */
+  { const [l0, l1] = F(-0.092, -0.128), [r0, r1] = F(0.092, -0.128), [m0, m1] = F(0, -0.136);
+    c.strokeStyle = 'rgba(196,100,102,0.5)'; c.lineWidth = 0.007 * K; c.beginPath(); c.moveTo(l0, l1); c.quadraticCurveTo(m0, m1 + 6, r0, r1); c.stroke(); }
+
+  /* the eyes: large almond eyes with a hazel iris, the upper lid heavy and dark, the outer corner lifted a little, a crease above; the iris is clipped by the lids */
+  for (const sx of [-1, 1]) {
+    const cx = sx * 0.074, cy = 0.018, Z = 1.24;                                     // (Z: a little larger than life)
+    const pt = (dx, dy) => F(cx + sx * dx * Z, cy + dy * Z);                         // dx > 0 towards the temple
+    const inner = pt(-0.036, -0.003), outer = pt(0.037, 0.007);
+    const eye = () => { const a = pt(-0.012, 0.021), b = pt(0.016, 0.021), d = pt(0.014, -0.017), e = pt(-0.014, -0.014);
+      c.beginPath(); c.moveTo(inner[0], inner[1]); c.bezierCurveTo(a[0], a[1], b[0], b[1], outer[0], outer[1]); c.bezierCurveTo(d[0], d[1], e[0], e[1], inner[0], inner[1]); c.closePath(); };
+    c.save(); eye(); c.clip();
+    const w = c.createLinearGradient(0, pt(0, 0.022)[1], 0, pt(0, -0.016)[1]); w.addColorStop(0, '#e9ddd2'); w.addColorStop(0.35, '#fffdf8'); w.addColorStop(1, '#f6ece2');
+    c.fillStyle = w; c.fillRect(0, 0, S, S);
+    const ip = pt(sx * -0.001, 0.0), IR = 0.0185 * Z, ig = c.createRadialGradient(ip[0], ip[1] - 0.004 * K, 0.002 * K, ip[0], ip[1], IR * K);
+    ig.addColorStop(0, '#f0c775'); ig.addColorStop(0.35, '#c98a3e'); ig.addColorStop(0.8, '#8a5226'); ig.addColorStop(1, '#2d190d');
+    c.fillStyle = ig; c.beginPath(); c.arc(ip[0], ip[1], IR * K, 0, TAU); c.fill();
+    c.strokeStyle = 'rgba(30,16,8,0.9)'; c.lineWidth = 0.002 * K; c.stroke();
+    for (let k = 0; k < 16; k++) { const a = (k / 16) * TAU; c.strokeStyle = 'rgba(255,230,160,0.26)'; c.lineWidth = 1; c.beginPath(); c.moveTo(ip[0] + Math.cos(a) * 0.006 * Z * K, ip[1] + Math.sin(a) * 0.006 * Z * K); c.lineTo(ip[0] + Math.cos(a) * 0.016 * Z * K, ip[1] + Math.sin(a) * 0.016 * Z * K); c.stroke(); }
+    c.fillStyle = '#120a07'; c.beginPath(); c.arc(ip[0], ip[1], 0.0085 * Z * K, 0, TAU); c.fill();
+    const sh = c.createLinearGradient(0, pt(0, 0.024)[1], 0, pt(0, 0.004)[1]); sh.addColorStop(0, 'rgba(60,30,20,0.55)'); sh.addColorStop(1, 'rgba(60,30,20,0)');
+    c.fillStyle = sh; c.fillRect(0, 0, S, S);                                          // the shadow of the upper lid on the eye
+    c.fillStyle = '#ffffff';
+    c.beginPath(); c.ellipse(ip[0] - sx * 0.0062 * Z * K, ip[1] - 0.0066 * Z * K, 0.0054 * Z * K, 0.0066 * Z * K, -0.4 * sx, 0, TAU); c.fill();
+    c.globalAlpha = 0.85; c.beginPath(); c.arc(ip[0] + sx * 0.0072 * Z * K, ip[1] + 0.0078 * Z * K, 0.0028 * Z * K, 0, TAU); c.fill(); c.globalAlpha = 1;
+    c.restore();
+    /* the lids: a dark upper line thickest over the iris and flicked up past the outer corner, a soft lower line, the crease */
+    const a = pt(-0.012, 0.0215), b = pt(0.016, 0.0215);
+    c.strokeStyle = '#1d0e08'; c.lineWidth = 0.0042 * K;
+    c.beginPath(); c.moveTo(inner[0], inner[1]); c.bezierCurveTo(a[0], a[1], b[0], b[1], outer[0], outer[1]); c.stroke();
+    c.lineWidth = 0.0026 * K; const wing = pt(0.047, 0.0155);
+    c.beginPath(); c.moveTo(outer[0], outer[1]); c.quadraticCurveTo(pt(0.043, 0.0095)[0], pt(0.043, 0.0095)[1], wing[0], wing[1]); c.stroke();
+    c.strokeStyle = 'rgba(70,36,26,0.55)'; c.lineWidth = 0.0017 * K;
+    const d = pt(0.014, -0.0175), e = pt(-0.014, -0.0145);
+    c.beginPath(); c.moveTo(outer[0], outer[1]); c.bezierCurveTo(d[0], d[1], e[0], e[1], inner[0], inner[1]); c.stroke();
+    c.strokeStyle = 'rgba(120,64,46,0.5)'; c.lineWidth = 0.0022 * K;
+    const q0 = pt(-0.03, 0.012), q1 = pt(0.0, 0.0335), q2 = pt(0.036, 0.0185);
+    c.beginPath(); c.moveTo(q0[0], q0[1]); c.quadraticCurveTo(q1[0], q1[1], q2[0], q2[1]); c.stroke();
+    for (let k = 0; k < 7; k++) {   // fine lashes along the outer half of the upper lid
+      const t = 0.45 + k * 0.08, lx = lerp(inner[0], outer[0], t), ly = lerp(inner[1], outer[1], t) - Math.sin(t * Math.PI) * 0.0215 * K * 0.78;
+      c.strokeStyle = '#1d0e08'; c.lineWidth = 0.0016 * K; c.beginPath(); c.moveTo(lx, ly); c.lineTo(lx + sx * (0.003 + k * 0.0008) * K, ly - (0.0045 + k * 0.0005) * K); c.stroke();
+    }
+  }
+  /* the brows: chestnut, arched, full at the nose and thinning to a fine tail, drawn as a tapered shape and then combed with short hair strokes */
+  for (const sx of [-1, 1]) {
+    const top = (t) => F(sx * lerp(0.03, 0.12, t), 0.066 + Math.sin(Math.pow(t, 0.9) * Math.PI) * 0.0095 - t * 0.0075 + 0.004 * (1 - t));
+    const thick = (t) => 0.0105 * Math.pow(1 - t, 0.65) + 0.0021;
+    c.fillStyle = '#4b2a19'; c.beginPath();
+    for (let i = 0; i <= 24; i++) { const t = i / 24, q = top(t); i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]); }
+    for (let i = 24; i >= 0; i--) { const t = i / 24, q = top(t); c.lineTo(q[0], q[1] + thick(t) * K); }
+    c.closePath(); c.fill();
+    for (let i = 0; i < 70; i++) {
+      const t = r() * 0.98, q = top(t), tt = Math.min(1, t + 0.04), q2 = top(tt), dy = (r() - 0.3) * thick(t) * K;
+      c.strokeStyle = r() < 0.5 ? 'rgba(94,56,32,0.55)' : 'rgba(32,16,8,0.45)'; c.lineWidth = 1.1;
+      c.beginPath(); c.moveTo(q[0], q[1] + dy); c.lineTo(q2[0], q2[1] + dy - 0.0008 * K); c.stroke();
+    }
+  }
+  /* the wig's line under the hat: ivory along the top, in little scallops where the curls begin */
+  { const y0 = F(0, 0.113)[1];
+    c.fillStyle = '#f5f0e7'; c.beginPath(); c.moveTo(0, 0); c.lineTo(S, 0); c.lineTo(S, y0);
+    for (let i = 0; i <= 60; i++) { const x = S - (i / 60) * S, bump = Math.sin(i * 1.9) * 5 + (i % 2 ? 6 : 0); c.lineTo(x, y0 + bump); }
+    c.closePath(); c.fill();
+    const hg = c.createLinearGradient(0, y0 - 40, 0, y0 + 14); hg.addColorStop(0, 'rgba(255,255,255,0)'); hg.addColorStop(1, 'rgba(200,170,140,0.18)');
+    c.fillStyle = hg; c.fillRect(0, y0 - 40, S, 54); }
+  if (open) { c.fillStyle = '#4a1414'; c.fillRect(S * 0.39, S * 0.92, S * 0.22, S * 0.08); }
+  c.fillStyle = '#2a0a10'; c.fillRect(S * 0.97, S * 0.97, S * 0.03, S * 0.03);                                                // the roof of the mouth: the texel the cap's uv points at (NUT.ROOF)
+  return toTex(cv);
+}
+
+/* ---- the Nutcracker's white wig: one strip that runs round the back of his head, from one temple (u = 0) to the other (u = 1) ----
+   Its two end columns are the face texture's edge columns (skin, with the same ivory wig line across the top), so the seam between the painted face and the hair does not show;
+   the hair itself starts a little behind the temple. Over the ivory ground: combed strands in four tones, and rolled curls (spirals) in the lower half, all kept light so that
+   no stroke can be mistaken for a feature of the face. */
 function nutHairTex() {
-  const W = 512, H = 256, cv = makeCanvas(W, H), c = cv.getContext('2d');
+  const W = 768, H = 384, cv = makeCanvas(W, H), c = cv.getContext('2d');
   const img = c.createImageData(W, H), D = img.data;
-  const skin = [246, 211, 182], hair = [244, 240, 234], shade = [206, 190, 172];
-  const band = Math.round(H * 70 / 512);                       // the hair line of the face texture: its top 70 of 512 rows
+  const skin = [243, 205, 176], hair = [245, 240, 231], shade = [213, 198, 178];
+  const bandRows = Math.round(H * (0.5 - 0.113 * (NUT.FACE.spread / NUT.FACE.r)));   // the wig line of the face texture, in this texture's rows
   for (let y = 0; y < H; y++) {
     const low = y / H;                                          // 0 at the crown, 1 at the nape
-    const edge = 0.095 + 0.04 * low;                            // where the hair starts behind the temple: a little further back lower down
+    const edge = 0.125 - 0.1 * Math.exp(-Math.pow((low - 0.4) / 0.1, 2)) + 0.04 * smoothstep(0.55, 0.8, low) - 0.06 * smoothstep(0.82, 0.95, low);   // where the hair starts: a lock reaching forward at the temple, back behind the cheek, forward again at the nape
     const nape = smoothstep(0.55, 1, low) * 0.3;                // the hair is a touch creamier towards the neck
     for (let x = 0; x < W; x++) {
-      const s = x / (W - 1), m = y < band ? 1 : smoothstep(edge, edge + 0.03, Math.min(s, 1 - s));
+      const s = x / (W - 1), m = y < bandRows ? 1 : smoothstep(edge, edge + 0.045, Math.min(s, 1 - s));
       const i = (y * W + x) * 4, k2 = nape * m;
       for (let k = 0; k < 3; k++) D[i + k] = (skin[k] + (hair[k] - skin[k]) * m) * (1 - k2) + shade[k] * k2;
       D[i + 3] = 255;
     }
   }
   c.putImageData(img, 0, 0);
-  // combed strands from the crown down to the nape, kept well behind the temple so none of them runs over skin
   let seed = 11; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   c.lineCap = 'round';
-  for (let n = 0; n < 150; n++) {
-    const x0 = W * (0.2 + 0.6 * r()), ph = r() * TAU, amp = 2 + 5 * r(), fq = 0.018 + 0.02 * r();
-    c.strokeStyle = n % 3 ? 'rgba(206,194,182,0.22)' : 'rgba(255,255,255,0.32)'; c.lineWidth = 1 + 1.6 * r();
-    c.beginPath();
-    for (let y = -4; y <= H + 4; y += 6) { const x = x0 + Math.sin(y * fq + ph) * amp; if (y < 0) c.moveTo(x, y); else c.lineTo(x, y); }
+  const strand = (x0, y0, len, amp, fq, col, w, sway) => {
+    c.strokeStyle = col; c.lineWidth = w; c.beginPath();
+    for (let y = 0; y <= len; y += 5) { const x = x0 + Math.sin(y * fq + sway) * amp + y * 0.05 * Math.sin(sway * 3); y ? c.lineTo(x, y0 + y) : c.moveTo(x, y0 + y); }
     c.stroke();
+  };
+  const tones = ['rgba(222,210,194,0.4)', 'rgba(255,255,255,0.5)', 'rgba(232,222,208,0.4)', 'rgba(250,246,238,0.45)'];
+  for (let n = 0; n < 420; n++) {   // combed strands from the crown down to the nape, well behind the temple
+    const x0 = W * (0.2 + 0.6 * r()), y0 = r() * H * 0.35, len = H * (0.45 + 0.6 * r()), ph = r() * TAU, amp = 3 + 9 * r(), fq = 0.012 + 0.02 * r();
+    strand(x0, y0, len, amp, fq, tones[n % 4], 1 + 2 * r(), ph);
   }
+  for (let n = 0; n < 11; n++) {    // rolled curls: a spiral of light and shade, lower down and out to the sides of the back
+    const cx = W * (0.24 + 0.52 * ((n + 0.5 * (n % 2)) / 11)), cy = H * (0.66 + 0.22 * ((n * 5) % 3) / 3), R0 = 22 + 9 * r();
+    for (let k = 0; k < 3; k++) {
+      c.strokeStyle = k === 0 ? 'rgba(224,212,196,0.5)' : k === 1 ? 'rgba(255,255,255,0.7)' : 'rgba(238,230,216,0.5)'; c.lineWidth = 5 - k * 1.5;
+      c.beginPath();
+      for (let a = 0; a <= 4.2 * Math.PI; a += 0.2) { const rad = R0 * (1 - a / (4.4 * Math.PI)); const x = cx + Math.cos(a + k * 0.3) * rad, y = cy + Math.sin(a + k * 0.3) * rad * 0.8; a ? c.lineTo(x, y) : c.moveTo(x, y); }
+      c.stroke();
+    }
+  }
+  return toTex(cv);
+}
+
+/* ---- the Nutcracker's shako: black felt, a burgundy headband and a top band both worked in gold lace (scrolls and pearls), gold braid down each side, and a panel framed in gold
+   on the front where the crest sits. u round the hat (0.5 at the front), v = height (0 at the brim, 1 at the crown). ---- */
+function nutHatTex() {
+  const W = 768, H = 384, cv = makeCanvas(W, H), c = cv.getContext('2d'), r = nutRng(31);
+  const Y = (v) => (1 - v) * H;
+  const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#2a1a20'); g.addColorStop(0.5, '#1d1217'); g.addColorStop(1, '#170e12');
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  for (let i = 0; i < 3200; i++) { c.fillStyle = r() < 0.5 ? 'rgba(255,230,235,0.035)' : 'rgba(0,0,0,0.12)'; c.fillRect(r() * W, r() * H, 1 + r() * 2, 1 + r() * 2); }   // felt
+  const gold = (w) => { c.strokeStyle = '#7d4d18'; c.lineWidth = w + 2; c.stroke(); c.strokeStyle = '#e0b35c'; c.lineWidth = w; c.stroke(); c.strokeStyle = 'rgba(255,238,170,0.8)'; c.lineWidth = Math.max(1, w * 0.3); c.stroke(); };
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  const lace = (v0, v1, ground, cells) => {   // a band of gold lace between two heights
+    const y0 = Y(v1), y1 = Y(v0), ym = (y0 + y1) / 2, amp = (y1 - y0) * 0.25;
+    c.fillStyle = ground; c.fillRect(0, y0, W, y1 - y0);
+    for (const y of [y0 + 3, y1 - 3]) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); gold(2.6); }
+    c.beginPath(); for (let x = 0; x <= W; x += 3) { const t = (x / W) * cells * TAU, y = ym + Math.sin(t) * amp; x ? c.lineTo(x, y) : c.moveTo(x, y); } gold(3);
+    c.beginPath(); for (let x = 0; x <= W; x += 3) { const t = (x / W) * cells * TAU, y = ym - Math.sin(t) * amp; x ? c.lineTo(x, y) : c.moveTo(x, y); } gold(2);
+    for (let i = 0; i < cells; i++) {   // a pearl in each hollow, a small leaf at each crossing
+      const x = ((i + 0.25) / cells) * W; c.fillStyle = '#f4e3b0'; c.beginPath(); c.arc(x, ym - amp * 1.15, 4.5, 0, TAU); c.fill(); c.strokeStyle = '#7d4d18'; c.lineWidth = 1.4; c.stroke();
+      const x2 = ((i + 0.75) / cells) * W; c.beginPath(); c.arc(x2, ym + amp * 1.15, 4.5, 0, TAU); c.fill(); c.stroke();
+    }
+  };
+  lace(0.0, 0.16, '#5c0f22', 24); lace(0.86, 1.0, '#5c0f22', 24);
+  for (const u of [0.25, 0.75]) { c.beginPath(); c.moveTo(u * W, Y(0.16)); c.lineTo(u * W, Y(0.86)); gold(5); c.beginPath(); c.moveTo(u * W - 9, Y(0.16)); c.lineTo(u * W - 9, Y(0.86)); gold(2); c.beginPath(); c.moveTo(u * W + 9, Y(0.16)); c.lineTo(u * W + 9, Y(0.86)); gold(2); }
+  /* the front panel: a thin gold frame with leaves up its two sides */
+  { const x0 = W * 0.37, x1 = W * 0.63, y0 = Y(0.84), y1 = Y(0.18);
+    c.beginPath(); c.moveTo(x0, y0 + 10); c.lineTo(x0, y1 - 10); c.quadraticCurveTo(x0, y1, x0 + 10, y1); c.lineTo(x1 - 10, y1); c.quadraticCurveTo(x1, y1, x1, y1 - 10); c.lineTo(x1, y0 + 10); c.quadraticCurveTo(x1, y0, x1 - 10, y0); c.lineTo(x0 + 10, y0); c.quadraticCurveTo(x0, y0, x0, y0 + 10); gold(2.6);
+    for (const sx of [-1, 1]) for (let i = 0; i < 9; i++) { const t = i / 8, x = W * 0.5 + sx * (W * 0.115 + Math.sin(t * Math.PI) * 6), y = lerp(y1 - 24, y0 + 24, t);
+      c.save(); c.translate(x, y); c.rotate(sx * (0.9 - t * 0.3)); c.fillStyle = '#e0b35c'; c.strokeStyle = '#7d4d18'; c.lineWidth = 1.2; c.beginPath(); c.ellipse(0, 0, 11, 4.4, 0, 0, TAU); c.fill(); c.stroke(); c.restore(); } }
+  /* a few small stars over the felt, high up */
+  for (let i = 0; i < 18; i++) { const x = (i / 18) * W + 20, y = Y(0.7) - Math.sin(i * 2.1) * 20; c.fillStyle = 'rgba(224,179,92,0.8)'; starPath(c, x, y, 7, 3, 5); c.fill(); }
+  return toTex(cv);
+}
+
+/* ---- the Prince's cape: crimson velvet with a gold border (a scroll along the hem, a fine line up each side), a gold star between the shoulder blades and a scatter of small gold stars.
+   One picture for both faces of the cloth: the left half (u 0 … 0.5) is the outside, the right half the ivory satin lining, quilted and edged in gold; u runs across the cape, v down it
+   (the top of the picture is the neck). A small gold swatch in the top right corner is what the rims of the cloth borrow. ---- */
+function princeCapeTex() {
+  const W = 512, H = 512, hw = W / 2, cv = makeCanvas(W, H), c = cv.getContext('2d'), r = nutRng(53);
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  const gold = (w) => { c.strokeStyle = '#7d4d18'; c.lineWidth = w + 1.6; c.stroke(); c.strokeStyle = '#e0b35c'; c.lineWidth = w; c.stroke(); c.strokeStyle = 'rgba(255,240,176,0.8)'; c.lineWidth = Math.max(0.8, w * 0.3); c.stroke(); };
+  const line = (x0, y0, x1, y1) => { c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); };
+  /* the outside: velvet, darker towards the hem */
+  const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#922444'); g.addColorStop(0.45, '#7c1735'); g.addColorStop(1, '#5a0e24');
+  c.fillStyle = g; c.fillRect(0, 0, hw, H);
+  for (let i = 0; i < 2400; i++) {   // the nap: short light and dark strokes down the cloth
+    const x = r() * hw, y = r() * H, l = 5 + r() * 12; c.strokeStyle = r() < 0.5 ? 'rgba(220,100,120,0.07)' : 'rgba(40,0,12,0.1)'; c.lineWidth = 1 + r();
+    c.beginPath(); c.moveTo(x, y); c.lineTo(x + (r() - 0.5) * 2, y + l); c.stroke();
+  }
+  /* the hem: a darker band with a gold scroll between two gold lines */
+  const hy0 = H * 0.9;
+  c.fillStyle = 'rgba(48,4,16,0.55)'; c.fillRect(0, hy0, hw, H - hy0);
+  line(0, hy0, hw, hy0); gold(3); line(0, H - 5, hw, H - 5); gold(3.4);
+  c.beginPath(); for (let x = 0; x <= hw; x += 2) { const y = (hy0 + H - 5) / 2 + Math.sin(x / hw * 12 * Math.PI) * 7; x ? c.lineTo(x, y) : c.moveTo(x, y); } gold(2.4);
+  c.beginPath(); for (let x = 0; x <= hw; x += 2) { const y = (hy0 + H - 5) / 2 - Math.sin(x / hw * 12 * Math.PI) * 7; x ? c.lineTo(x, y) : c.moveTo(x, y); } gold(1.8);
+  for (let i = 0; i < 12; i++) { const x = ((i + 0.25) / 12) * hw; c.fillStyle = '#f4e3b0'; c.beginPath(); c.arc(x, (hy0 + H - 5) / 2 - 11, 3, 0, TAU); c.fill(); c.beginPath(); c.arc(x + hw / 12 / 2, (hy0 + H - 5) / 2 + 11, 3, 0, TAU); c.fill(); }
+  /* a fine gold line up each side, a little in from the edge */
+  line(5, 0, 5, hy0); gold(2.2); line(hw - 5, 0, hw - 5, hy0); gold(2.2);
+  /* the star between the shoulder blades, in a ring of dots, and a scatter of small stars */
+  const ex = hw / 2, ey = H * 0.27;
+  c.fillStyle = '#e0b35c'; starPath(c, ex, ey, 30, 12.5, 5); c.fill(); c.strokeStyle = '#7d4d18'; c.lineWidth = 1.6; c.stroke();
+  c.fillStyle = '#f6dc92'; starPath(c, ex, ey, 17, 7, 5); c.fill();
+  c.fillStyle = '#e0b35c'; for (let i = 0; i < 24; i++) { const a = (i / 24) * TAU; c.beginPath(); c.arc(ex + Math.cos(a) * 44, ey + Math.sin(a) * 44, 2.4, 0, TAU); c.fill(); }
+  c.beginPath(); c.arc(ex, ey, 52, 0, TAU); gold(1.8);
+  for (let i = 0; i < 30; i++) { const x = 18 + r() * (hw - 36), y = 14 + r() * (hy0 - 30); if (Math.hypot(x - ex, y - ey) < 62) continue; c.fillStyle = 'rgba(232,184,96,' + (0.55 + 0.35 * r()) + ')'; starPath(c, x, y, 4 + r() * 3.5, 1.8, 4); c.fill(); }
+  /* the lining */
+  const lg = c.createLinearGradient(hw, 0, hw, H); lg.addColorStop(0, '#fbf3e2'); lg.addColorStop(1, '#efe0c0');
+  c.fillStyle = lg; c.fillRect(hw, 0, hw, H);
+  c.save(); c.beginPath(); c.rect(hw, 0, hw, H); c.clip();                                                                        // (the quilting stays on the lining's half)
+  c.strokeStyle = 'rgba(205,180,130,0.55)'; c.lineWidth = 1.2;
+  for (let i = -H; i < hw; i += 26) { line(hw + i, 0, hw + i + H, H); c.stroke(); line(hw + i + H, 0, hw + i, H); c.stroke(); }
+  c.restore();
+  line(hw + 5, 0, hw + 5, H); gold(1.8); line(W - 5, 0, W - 5, H); gold(1.8); line(hw, H - 5, W, H - 5); gold(2.4);
+  c.fillStyle = '#e0b35c'; c.fillRect(W - 7, 0, 7, 7);                                                                           // the swatch the rims borrow
   return toTex(cv);
 }
 
@@ -712,6 +980,9 @@ function buildTextures() {
   TEX.facePrince = { smile: faceTex('prince', 'smile'), blink: faceTex('prince', 'blink'), happy: faceTex('prince', 'happy') };
   TEX.nutFace = nutFaceTex(false);
   TEX.nutHair = nutHairTex();
+  TEX.nutCoat = nutCoatTex();
+  TEX.nutHat = nutHatTex();
+  TEX.princeCape = princeCapeTex();
   TEX.gifts = giftAtlasTex();
   TEX.blocks = blockAtlasTex();
   TEX.clock = clockFaceTex();

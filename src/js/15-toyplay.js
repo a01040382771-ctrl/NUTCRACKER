@@ -2,6 +2,8 @@
    15 · CHAPTER II — find the palace pieces, work the toys, sneak past mice
    ===================================================================== */
 const CAM2 = { fx: 1, kx: 1, clamp: 1e9, look: 1.1, up: 6.3, back: 10.2, ahead: 1.8 };
+// the shot of the two of them on the plaza. A tall phone screen sees only ~2.7 m across at this distance, so it has to look at the middle of the pair (it used to aim to Clara's right and cut the prince off at the left edge)
+const pairCam = () => [[1.0, 2.9, TOY.start.z + 4.6], [-0.15, 1.3, TOY.start.z]];
 const TG = { tier: 1, found: {}, placed: {}, caught: 0, gift: false, crane: 0, winds: 0, boxOpen: false, buildTut: true, lastProgress: 0, gateMark: -1, gateMarkT: 0, seen: {} };
 const ZONE_NAMES = ['', '광장', '기차 마을', '회전목마 광장', '오르골 정원'];
 const josa = (w, a, b) => { const c = w.charCodeAt(w.length - 1); return w + (c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? a : b); };
@@ -196,7 +198,7 @@ const Toy = {
   async resumeIntro() {
     Sound.playMusic('toys');
     Cam.set([3.6, 6.2, TOY.start.z + 9.5], [0.4, 1.6, TOY.start.z - 1]);
-    await guard(Cam.to([2.8, 2.8, TOY.start.z + 4.2], [0.4, 1.25, TOY.start.z - 0.2], 1.5));
+    await guard(Cam.to(...pairCam(), 1.5));
     this.beginExplore();
     UI.toast(`저장된 곳에서 이어서 시작해요 · 제${TG.tier}단계`, 3200);
   },
@@ -269,7 +271,7 @@ const Toy = {
     await guard(wait(3.4));
     await guard(UI.say('narrator', '별의 문을 지나자, 클라라와 왕자는 커다래진 트리 아래의 장난감 왕국에 도착했어요.'));
     await guard(UI.say('narrator', '그런데 광장 한가운데 있어야 할 왕궁은 보이지 않고, 빛나는 설계도만 덩그러니 떠 있었지요.'));
-    await guard(Cam.to([2.8, 2.8, TOY.start.z + 4.2], [0.4, 1.25, TOY.start.z - 0.2], 1.6));
+    await guard(Cam.to(...pairCam(), 1.6));
     prince.play('bow', 1.3);
     await guard(UI.say('prince', '생쥐 왕이 도망치면서 왕궁을 조각조각 흩뜨려 놓았군요. 조각은 모두 열두 개예요.'));
     clara.setExpr('determined', 3);

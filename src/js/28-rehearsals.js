@@ -433,7 +433,11 @@ const CoffeeGame = {
         glowDot(g, x, y, Rr * 0.95, on >= 1 ? '255,226,150' : '255,214,140', 0.35 + 0.35 * on);
         const bg2 = g.createRadialGradient(x - 3, y - 3, 1, x, y, Rr * 0.32); bg2.addColorStop(0, '#ffffff'); bg2.addColorStop(0.5, '#ffe7a6'); bg2.addColorStop(1, '#c9903e');
         g.fillStyle = bg2; g.beginPath(); g.arc(x, y, Rr * 0.3 * (1 + 0.12 * beatK), 0, TAU); g.fill();
-        if (rel < p.go && rel > p.start - this.bar * 0.5) R.text(g, DEVICE.touch ? '여기에 손가락을 올려요' : '구슬 위에 마우스를 올려요', x, y - Rr - 14, Math.min(15, W * 0.038), '#fff4e2', { weight: 700 });
+        if (rel < p.go && rel > p.start - this.bar * 0.5) {
+          // the bead can start right at the edge of the panel: keep the whole line on it (it used to be cut off: "에 손가락을 올려요")
+          const msg = DEVICE.touch ? '여기에 손가락을 올려요' : '구슬 위에 마우스를 올려요', fs = Math.min(15, W * 0.038), half = msg.length * fs * 0.55 + 6;
+          R.text(g, msg, clamp(x, half, W - half), y - Rr - 14, fs, '#fff4e2', { weight: 700 });
+        }
       }
     }
     // the silk ribbon that follows the player's finger

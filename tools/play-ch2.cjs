@@ -176,5 +176,7 @@ const { open } = require('./harness.cjs');
   await ev(() => { document.getElementById('btnClearMap').click(); });
   await page.waitForTimeout(1500);
   await shot('map');
+  const st2 = await h.stored();   // what a returning player finds in the browser storage
+  console.log(st2 && st2.unlocked === 3 && st2.done && st2.done.toys && !st2.ch2 ? 'PASS' : 'FAIL', 'the browser storage holds chapter II as finished, chapter III as open and no half-way save', JSON.stringify({ unlocked: st2 && st2.unlocked, toys: !!(st2 && st2.done && st2.done.toys), checkpoint: !!(st2 && st2.ch2) }));
   await h.finish();
 })();

@@ -12,16 +12,35 @@ const Save = {
   key: 'nutcracker-clara-v1',
   data: { done: {}, unlocked: 1, sound: true, quality: 'auto' },
   load(hot) {
-    try { const s = localStorage.getItem(this.key); if (s) Object.assign(this.data, JSON.parse(s)); } catch (e) { /* private mode */ }
+    try { const s = localStorage.getItem(this.key); if (s) { const o = JSON.parse(s); if (o && typeof o === 'object' && !Array.isArray(o)) Object.assign(this.data, o); } } catch (e) { /* private mode */ }
     if (hot && hot.save && typeof hot.save === 'object') Object.assign(this.data, hot.save);
+    this.fix();
     Sound.muted = !this.data.sound;
   },
-  write() { try { localStorage.setItem(this.key, JSON.stringify(this.data)); } catch (e) { /* ignore */ } },
+  /* Whatever is stored (an older version, a half-written or hand-edited entry) has to give a playable game: `done` is an object, `unlocked` is a whole number from 1 to 5,
+     and records made while every chapter was open still count: a finished chapter opens the next one, a saved checkpoint opens its own chapter. */
+  fix(d = this.data) {
+    if (!d.done || typeof d.done !== 'object' || Array.isArray(d.done)) d.done = {};
+    let u = Math.floor(Number(d.unlocked)); if (!Number.isFinite(u)) u = 1;
+    CHAPTERS.forEach((ch, i) => { if (d.done[ch.id] && typeof d.done[ch.id] === 'object') u = Math.max(u, i + 2); });
+    if (d.ch2 && typeof d.ch2 === 'object') u = Math.max(u, 2);
+    if (d.ch4 && typeof d.ch4 === 'object') u = Math.max(u, 4);
+    d.unlocked = clamp(u, 1, CHAPTERS.length);
+    return d;
+  },
+  write() {
+    try {
+      let stored = 0;   // a second tab, or an old one left open, must never take a chapter away again
+      try { const o = JSON.parse(localStorage.getItem(this.key)); if (o && typeof o === 'object') stored = Math.floor(Number(o.unlocked)) || 0; } catch (e) { /* nothing usable stored yet */ }
+      this.data.unlocked = clamp(Math.max(Math.floor(Number(this.data.unlocked)) || 1, stored), 1, CHAPTERS.length);
+      localStorage.setItem(this.key, JSON.stringify(this.data));
+    } catch (e) { /* ignore */ }
+  },
 };
-/* Every chapter can be entered by everyone (the saved progress still counts up as before, it just no longer locks the map).
-   Chapter V is still being made: its row opens as "곧 공개돼요" and can't be played yet. Set to false to bring the locks back. */
-const OPEN_ALL_CHAPTERS = true;
-const chapterOpen = (i) => OPEN_ALL_CHAPTERS || i < Save.data.unlocked;
+/* The chapters open one after another: finishing a chapter opens the next one (each ending raises `Save.data.unlocked` and saves it), chapter I is always open.
+   Adding `?open=all` to the page address opens every chapter for that visit, for trying them out; what gets saved still follows what was really played. */
+const OPEN_ALL_CHAPTERS = (() => { try { return /[?&]open=all(?:&|$)/.test(location.search); } catch (e) { return false; } })();
+const chapterOpen = (i) => OPEN_ALL_CHAPTERS || i === 0 || i < Save.data.unlocked;
 try { if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => ({ save: Save.data })); } catch (e) { /* not hosted */ }
 
 const STAR_DEFS = [
@@ -78,8 +97,9 @@ const Story = {
     ];
     const on = (id, fn) => { $(id).addEventListener('click', (e) => { e.preventDefault(); Sound.init(); fn(); }); };
     on('btnStart', () => { Sound.sfxUI(); this.startChapter(); });
+    on('btnTitleContinue', () => { Sound.sfxUI(); this.continueStory(); });
     on('btnChapters', () => { Sound.sfxUI(); this.openMap(); });
-    on('btnMapBack', () => { Sound.sfxUI(); UI.hide('screenMap'); UI.show('screenTitle'); });
+    on('btnMapBack', () => { Sound.sfxUI(); UI.hide('screenMap'); this.syncTitle(); UI.show('screenTitle'); });
     on('btnPlayChapter', () => {
       if (this.mapSel === 0) { Sound.sfxUI(); this.startChapter(); }
       else if (this.mapSel === 1 && chapterOpen(1)) { Sound.sfxUI(); Toy.start(); }
@@ -104,6 +124,37 @@ const Story = {
     on('btnClearReplay', () => { Sound.sfxUI(); this.replay(); });
     on('btnClearNext', () => { Sound.sfxUI(); this.clearNext(); });
     this.syncToggles();
+  },
+  /* Where "이어서 하기" on the title screen leads: the saved half-way point of a chapter that is not finished yet, otherwise the first open chapter that is not finished.
+     `cp` is that half-way save (chapters II and IV keep one) or null, the chapter then starts from its beginning.
+     null for a first visit (nothing finished yet) and for a finished story: the title keeps "이야기 시작하기" then, and the map still offers every chapter. */
+  resumePoint() {
+    const done = Save.data.done || {}, fin = (i) => !!done[CHAPTERS[i].id];
+    const cp4 = Sweet.checkpoint(), cp2 = Toy.checkpoint();
+    if (cp4 && chapterOpen(3) && !fin(3)) return { i: 3, cp: cp4 };
+    if (cp2 && chapterOpen(1) && !fin(1)) return { i: 1, cp: cp2 };
+    if (!CHAPTERS.some((c, i) => fin(i))) return null;
+    for (let i = 0; i < CHAPTERS.length; i++) if (chapterOpen(i) && !fin(i)) return { i, cp: null };
+    return null;
+  },
+  continueStory() {
+    const p = this.resumePoint();
+    if (!p) { this.startChapter(); return; }
+    if (p.i === 0) this.startChapter();
+    else if (p.i === 1) Toy.start(!!p.cp);
+    else if (p.i === 2) Snow.start();
+    else if (p.i === 3) Sweet.start(!!p.cp);
+    else Palace.start();
+  },
+  /* the title screen follows the saved record: with something to continue, "이어서 하기 · 제N장" comes first and "이야기 시작하기" turns into the plain "처음부터" */
+  syncTitle() {
+    const p = this.resumePoint(), b = $('btnTitleContinue'), s = $('btnStart');
+    b.hidden = !p;
+    s.textContent = p ? '처음부터' : '이야기 시작하기';
+    s.classList.toggle('primary', !p);
+    if (!p) return;
+    const ch = CHAPTERS[p.i];
+    $('titleContinueSub').textContent = !p.cp ? `${ch.no} · ${ch.title}` : p.i === 1 ? `${ch.no} · ${p.cp.tier}단계부터` : `${ch.no} · 리허설 ${DANCE_ORDER.filter((id) => p.cp.done[id]).length} / 3`;
   },
   /* the current chapter again, from its start */
   replay() {
@@ -135,7 +186,7 @@ const Story = {
 
   /* ---------- world reset ---------- */
   resetWorld() {
-    Object.assign(G, { phase: 'none', stars: 0, time: 0, throws: 0, waveKills: 0, waveSpawned: 0, kingHits: 0, combat: false, markerAt: null, lastStarT: 0 });
+    Object.assign(G, { phase: 'none', stars: 0, time: 0, throws: 0, waveKills: 0, waveSpawned: 0, kingHits: 0, combat: false, markerAt: null, lastStarT: 0, lastKingT: 0 });
     for (const k in flags) delete flags[k];
     Object.assign(player, { yaw: Math.PI, vy: 0, grounded: true, stun: 0, invuln: 0, knockT: 0, coyote: 0, jumpBuf: 0, throwCd: 0, speed: 0, float: false });
     player.pos.set(0, 0, 6.2); player.vel.set(0, 0, 0);
@@ -177,6 +228,7 @@ const Story = {
     W.theatre.set(0.34);
     stageSnow.visible = true;
     ['hud', 'controls', 'screenMap', 'screenClear', 'screenPause', 'screenRehearse', 'hint', 'toast'].forEach((id) => UI.hide(id));
+    this.syncTitle();
     UI.show('screenTitle');
     if (first) {
       const L = $('screenLoading'); L.style.transition = 'opacity .8s ease'; L.style.opacity = '0';
@@ -301,7 +353,7 @@ const Story = {
       case 'collect': UI.setObjective(`마법의 별 모으기 ${G.stars} / ${STAR_GOAL}`); G.markerAt = null; G.lastStarT = G.time; break;
       case 'tree': UI.setObjective('트리 앞으로 가서 별빛을 밝혀 주세요'); G.markerAt = V3(0, 3.8, -3.6); break;
       case 'wave': UI.setObjective(`생쥐 군단 물리치기 ${G.waveKills} / ${WAVE_SIZE}`); G.combat = true; this.spawnT = 0.5; break;
-      case 'boss': UI.setObjective(`생쥐 왕의 왕관에 슬리퍼 맞히기 ${G.kingHits} / ${KING_HP}`); G.combat = true; break;
+      case 'boss': UI.setObjective(`생쥐 왕에게 다가가 왕관에 슬리퍼 맞히기 ${G.kingHits} / ${KING_HP}`); G.combat = true; G.lastKingT = G.time; break;
       case 'portal': UI.setObjective('트리 앞 별의 문으로 들어가세요'); G.combat = false; G.markerAt = V3(0, 2.6, -0.5); this.portalT = G.time; break;
     }
     Sound.sfxChime();
@@ -433,20 +485,35 @@ const Story = {
       await guard(Cam.to([0, 5.6, 11.5], [0, 5.0, -5.5], 1.3));
       Sound.sfxRumble(3.2); Cam.shake = 3.2;
       renderer.shadowMap.autoUpdate = true;
+      // The tree is about to swell out to r = 4.6, so Clara and the doll walk out in front of it first, then turn to watch it grow.
+      // (The growing collider used to shove them instead: Clara was dragged backwards in her walk cycle, wedged against the gift box and popped free by about a metre at the end.)
+      comp.hold = true; W.props.gift.col.on = false;
+      const out = (x, z, pad) => { const dx = x, dz = z + 6, d = Math.hypot(dx, dz), R = 4.6 + pad; return d >= R ? V3(x, 0, z) : V3((dx / (d || 1)) * R, 0, -6 + (dz / (d || 1)) * R); };
+      // (the doll comes to stand just beside her, a little nearer the camera: from where he had been standing he was out of a phone's narrow picture when he speaks next)
+      const pa = player.pos.clone(), pb = out(pa.x, pa.z, PHYS.R + 0.15), ca = comp.pos.clone(), cb = out(pb.x - 0.45, pb.z + 0.65, 0.35);
+      const way = Math.atan2(pb.x - pa.x, pb.z - pa.z), toTree = Math.atan2(-pb.x, -6 - pb.z), walks = pa.distanceTo(pb) > 0.05 || ca.distanceTo(cb) > 0.05;
+      const stepOut = walks ? tween(1.4, (k, raw) => {
+        player.pos.x = lerp(pa.x, pb.x, k); player.pos.z = lerp(pa.z, pb.z, k); comp.pos.x = lerp(ca.x, cb.x, k); comp.pos.z = lerp(ca.z, cb.z, k);
+        const sp = raw < 1 ? 2.1 : 0; player.speed = sp; comp.speed = sp;
+        if (pa.distanceTo(pb) > 0.05) player.yaw = way;
+        if (ca.distanceTo(cb) > 0.05) comp.yaw = Math.atan2(cb.x - ca.x, cb.z - ca.z);
+      }).then(() => { const y0 = player.yaw, c0 = comp.yaw, cTree = Math.atan2(-cb.x, -6 - cb.z); return tween(0.6, (k) => { player.yaw = y0 + angleDiff(y0, toTree) * k; comp.yaw = c0 + angleDiff(c0, cTree) * k; }); }) : Promise.resolve();
       await guard(tween(3.2, (k) => {
         const s = 1 + 0.7 * k; W.tree.group.scale.setScalar(s); W.tree.col.r = 2.5 + 2.1 * k;
         if (Math.random() < 0.5) { const a = rnd(0, TAU); FX.add.spawn({ x: Math.cos(a) * 2.5 * s, y: rnd(0.5, 6 * s), z: -6 + Math.sin(a) * 2.5 * s, vy: 0.6, life: 1.2, size: 0.4, size1: 0, color: pick(GOLDS), cell: CELL.sparkle, rot: a }); }
       }, Ease.inOut));
       renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
       const gp = W.props.gift; puff(0, 0.6, -1.7, { n: 14, size: 0.9, colors: ['#fff1c4', '#f6e2ff', '#ffffff'] }); gp.grp.visible = false; gp.col.on = false;
+      await guard(stepOut); player.yaw = toTree; comp.yaw = Math.atan2(-comp.pos.x, -6 - comp.pos.z);   // both watch the tree
       resolve(player.pos, PHYS.R, 0, PHYS.HGT); resolve(comp.pos, 0.2, 0, 0.6);
       clara.setExpr('surprised', 3);
       await guard(Cam.to([player.pos.x + 2.6, 2.7, player.pos.z + 4.2], [player.pos.x, 1.2, player.pos.z], 1.2));
       await guard(UI.say('clara', '트리가 커지는 걸까, 아니면… 내가 작아지고 있는 걸까?'));
       comp.hold = true;
       Sound.sfxTransform();
-      const cp = comp.pos.clone();
+      const cp = comp.pos.clone(), cy0 = comp.yaw, toClara = Math.atan2(player.pos.x - cp.x, player.pos.z - cp.z);   // he turns to her as he wakes
       await guard(tween(1.5, (k) => {
+        comp.yaw = cy0 + angleDiff(cy0, toClara) * Math.min(1, k * 2);
         nut.root.scale.setScalar(lerp(0.42, 0.95, Ease.outBack(k)));
         if (Math.random() < 0.7) FX.add.spawn({ x: cp.x + rnd(-0.6, 0.6), y: rnd(0, 2.2), z: cp.z + rnd(-0.6, 0.6), vy: 1.2, life: 1, size: rnd(0.2, 0.4), size1: 0, color: pick(GOLDS), cell: CELL.sparkle, rot: rnd(0, 3) });
       }, Ease.linear));
@@ -487,11 +554,11 @@ const Story = {
       await guard(UI.say('nut', '아가씨, 왕관을 노리세요! 슬리퍼가 맞을 때마다 빼앗긴 별이 떨어질 겁니다.'));
       Sound.playMusic('boss');
     });
-    K.state = 'stalk'; K.t = 0; K.stalkFor = 2.6; K.nextSummon = 4; K.taunt = 9;
+    K.state = 'stalk'; K.t = 0; K.stalkFor = 2.6; K.nextSummon = 4; K.taunt = 9; K.blocked = 0; K.detour = 0; K.detourT = 0;
     this.setPhase('boss');
   },
   kingHit() {
-    UI.setObjective(`생쥐 왕의 왕관에 슬리퍼 맞히기 ${G.kingHits} / ${KING_HP}`);
+    UI.setObjective(`생쥐 왕에게 다가가 왕관에 슬리퍼 맞히기 ${G.kingHits} / ${KING_HP}`); G.lastKingT = G.time;
     UI.toast(G.kingHits < KING_HP ? '왕관에서 별이 떨어졌어요! 얼른 주워요' : '마지막 별이에요!', 2000);
     if (G.kingHits >= KING_HP) { K.state = 'defeated'; G.combat = false; G.phase = 'victory'; this.run(() => this.kingDefeat()); }
   },
@@ -516,7 +583,11 @@ const Story = {
       const c0 = comp.pos.clone();
       player.yaw = Math.atan2(side.x - player.pos.x, side.z - player.pos.z);
       await guard(Cam.to([player.pos.x + 0.7, 2.5, player.pos.z + 4.8], [player.pos.x + 0.65, 1.4, player.pos.z], 1.2));
-      await guard(tween(0.8, (k) => { comp.pos.lerpVectors(c0, side, k); comp.speed = 2; comp.yaw = Math.atan2(player.pos.x - comp.pos.x, player.pos.z - comp.pos.z); }));
+      // he walks to her side looking where he goes, and turns to face her only as he arrives (he used to keep his eyes on her the whole way: a crab walk)
+      await guard(tween(0.8, (k) => {
+        comp.pos.lerpVectors(c0, side, k); comp.speed = c0.distanceTo(side) > 0.25 ? 2 : 0;
+        comp.yaw = walkYaw(c0, side, Math.atan2(player.pos.x - side.x, player.pos.z - side.z), k, 0.7);
+      }));
       nut.play('bow', 1.2);
       await guard(wait(1.2));
       Sound.sfxTransform();
@@ -616,6 +687,10 @@ const Story = {
       G.lastStarT = G.time;
       const nextS = STAR_DEFS.find((s) => { const it = starSet.get(s.id); return it && it.state !== 'done' && it.state !== 'collect'; });
       if (nextS) UI.hint(nextS.hint, 6000);
+    }
+    if (G.phase === 'boss' && !G.locked && G.time - G.lastKingT > 25) {   // nobody has been hit for a while: the king may be off screen, so say where to go
+      G.lastKingT = G.time;
+      UI.hint('생쥐 왕에게 가까이 다가가서 슬리퍼를 던져요', 6500);
     }
     if (G.phase === 'portal' && G.time - (this.portalT || 0) > 2.5 && Math.hypot(player.pos.x - portal.position.x, player.pos.z - portal.position.z) < 0.8) { G.phase = 'leaving'; this.run(() => this.enterPortal()); }
     if (!Input.anyMove && G.time > 6 && !this.moveHinted) { this.moveHinted = true; UI.hint(DEVICE.touch ? '화면 왼쪽 아래를 손가락으로 끌어 클라라를 움직여요' : 'WASD 또는 방향키로 클라라를 움직여요', 6000); }

@@ -32,6 +32,10 @@ function applyPose(d, P, t) {
   d.head.rotation.set(P.hx - P.lean * 0.4, P.hy, P.hz);
   d.skirt.scale.set(P.flare, 1, P.flare); d.skirt.rotation.z = -P.roll * 1.5;
   if (d.wings) { const f = Math.sin(t * 9) * 0.25; d.wings.children[0].rotation.y = -0.5 - f; d.wings.children[1].rotation.y = 0.5 + f; }
+  if (d.capeFx) {   // the Prince's cape follows the steps too (a lift or a leap throws it back)
+    const dt = d.capeT === undefined ? 0.016 : clamp(t - d.capeT, 0.001, 0.1); d.capeT = t;
+    d.capeFx({ dt, t, W: 0, A: clamp((P.by - 0.03) * 5, 0, 1), lean: P.lean, twist: P.twist + P.spin, roll: P.roll, by: d.C.hip + P.by, flare: P.flare, d });
+  }
 }
 const Step = {
   /* balancé: down on one, up on two and three, swaying to alternate sides with the arms following */

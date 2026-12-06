@@ -10,12 +10,13 @@ const { open } = require('./harness.cjs');
   const T = 900000;
 
   if (process.env.LITE) await ev(() => { window.__nut.setQuality('low'); });   // the low quality tier: seven dancers for each nation
-  /* the real route: the chapter map, chapter V, the story button */
+  /* the real route: the chapter map, chapter V, the story button (chapters I–IV are finished, so chapter V is open) */
+  await ev(() => { window.__nut.Save.data.unlocked = 5; });
   await ev(() => { document.getElementById('btnChapters').click(); });
   await page.waitForTimeout(900);
   await ev(() => { document.querySelectorAll('#screenMap .toc-item')[4].click(); });
   const start = await ev(() => ({ btn: document.getElementById('btnPlayChapter').textContent, title: document.getElementById('mapTitle').textContent, saved: window.__nut.Save.data.done.palace || null }));
-  ok('the map offers chapter V from the start', start.title === '설탕 요정의 궁전' && start.btn === '이야기 펼치기' && !start.saved, start);
+  ok('the map offers chapter V once chapter IV is finished', start.title === '설탕 요정의 궁전' && start.btn === '이야기 펼치기' && !start.saved, start);
   await ev(() => { const n = window.__nut; n.Recital.auto = {}; n.DEBUG.timeScale = 3; document.getElementById('btnPlayChapter').click(); });
 
   /* act I */
@@ -44,8 +45,8 @@ const { open } = require('./harness.cjs');
 
   /* act III → the dream ends */
   await until(() => window.__nut.G.phase === 'ending' && window.__nut.World.W1.root.visible, T, 'the mansion');
-  const room = await ev(() => { const n = window.__nut, S = n.World.W1.settee; return { results: n.Palace.results.length, r3: n.Palace.results[2] && n.Palace.results[2].stars, sofa: [S.pivot.position.x, S.pivot.position.z].map((v) => +v.toFixed(2)), tree: n.World.W1.tree.lit }; });
-  ok('the dream ends in the mansion: three results kept, the settee in front of the tree, the tree lit', room.results === 3 && room.r3 === 3 && room.sofa[0] === 0 && Math.abs(room.sofa[1] - -2.75) < 0.01 && room.tree === 1, room);
+  const room = await ev(() => { const n = window.__nut, S = n.World.W1.settee; return { results: n.Palace.results.length, r3: n.Palace.results[2] && n.Palace.results[2].stars, sofa: [S.pivot.position.x, S.pivot.position.z].map((v) => +v.toFixed(2)), tree: n.World.W1.tree.lit, prince: n.prince.root.visible, fairy: n.Palace.fairy.root.visible }; });
+  ok('the dream ends in the mansion: three results kept, the settee in front of the tree, the tree lit, and nobody from the pas de deux (the Prince) left standing in the room', room.results === 3 && room.r3 === 3 && room.sofa[0] === 0 && Math.abs(room.sofa[1] - -2.75) < 0.01 && room.tree === 1 && !room.prince && !room.fairy, room);
   await shot('4-room');
   await until(() => window.__nut.G.mode === 'clear', T, 'the final card');
   const fin = await ev(() => { const n = window.__nut, q = (id) => document.getElementById(id); return { kicker: q('clrKicker').textContent, title: q('clrTitle').textContent, stats: [...document.querySelectorAll('#clrStats div')].map((d) => [d.children[0].textContent, d.children[1].textContent]), saved: n.Save.data.done.palace, raw: JSON.parse(localStorage.getItem('nutcracker-clara-v1')).done.palace, unlocked: n.Save.data.unlocked, shot: n.Palace.shot.length, time: n.Palace.galaT }; });

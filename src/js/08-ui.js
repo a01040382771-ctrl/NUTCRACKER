@@ -33,7 +33,12 @@ const UI = {
   hide(id) { $(id).hidden = true; },
   setLoading(p, text) { $('loadBar').style.width = `${Math.round(p * 100)}%`; if (text) $('loadText').textContent = text; },
   setObjective(text, pop = true) {
-    $('objText').textContent = text;
+    // a count such as "3 / 12" stays in one piece (on a narrow phone it used to break after the slash); wrapped in a span so the text itself is unchanged
+    const el = $('objText'); el.textContent = '';
+    String(text).split(/(\d+ \/ \d+)/).forEach((part, i) => {
+      if (!part) return;
+      if (i % 2) { const s = document.createElement('span'); s.className = 'nb'; s.textContent = part; el.append(s); } else el.append(part);
+    });
     const o = $('objective');
     if (pop) { o.classList.remove('pop'); void o.offsetWidth; o.classList.add('pop'); }
   },
@@ -61,15 +66,26 @@ const UI = {
   toast(text, ms = 2600) {
     const t = $('toast');
     t.textContent = text; t.hidden = false;
-    t.style.animation = 'none'; void t.offsetWidth; t.style.animation = '';
+    t.style.animation = 'none'; t.style.top = ''; void t.offsetWidth;
+    // on a phone the toast and the objective plate share the same band at the top of the screen, so a toast used to hide the objective's text:
+    // when the two would overlap, the toast slides down to just under the plate
+    const ob = $('objective');
+    if (ob.offsetParent !== null) {
+      const a = t.getBoundingClientRect(), b = ob.getBoundingClientRect();
+      if (a.left < b.right + 8 && a.right > b.left - 8 && a.top < b.bottom + 8 && a.bottom > b.top - 8) t.style.top = `${Math.ceil(b.bottom + 10)}px`;
+    }
+    t.style.animation = '';
     clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => { t.hidden = true; }, ms);
   },
-  hintTimer: 0,
+  hintTimer: 0, hintMode: '',
   hint(text, ms = 6000) {
-    const h = $('hint'); h.textContent = text; h.hidden = false;
+    const h = $('hint'); h.textContent = text; h.hidden = false; this.hintMode = G.mode;
+    h.classList.toggle('high', G.phase === 'rhythm');   // the lower part of the screen is the snowflake lanes there: the line goes up under the objective instead
     clearTimeout(this.hintTimer); this.hintTimer = setTimeout(() => { h.hidden = true; }, ms);
   },
+  // a hint belongs to the mode it was shown in: when a cutscene (or the build table) takes over, "drag the stick to move" must not hang on over it
+  syncHint() { const h = $('hint'); if (!h.hidden && G.mode !== this.hintMode) h.hidden = true; },
   prompt(text, x, y) {
     const p = $('prompt');
     if (text === null) { if (!p.hidden) p.hidden = true; return; }

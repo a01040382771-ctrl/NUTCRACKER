@@ -3,7 +3,7 @@
    ===================================================================== */
 const PHYS = { R: 0.3, HGT: 1.5, STEP: 0.32, SPEED: 4.6, JUMP: 5.9, GRAV: 13.5 };
 const STAR_GOAL = 8, STAR_TOTAL = 12, WAVE_SIZE = 5, KING_HP = 4;
-const G = { mode: 'loading', chapter: 1, phase: 'none', stars: 0, time: 0, locked: true, combat: false, throws: 0, waveKills: 0, waveSpawned: 0, kingHits: 0, lastStarT: 0, hintI: 0, mood: 0, shakeT: 0 };
+const G = { mode: 'loading', chapter: 1, phase: 'none', stars: 0, time: 0, locked: true, combat: false, throws: 0, waveKills: 0, waveSpawned: 0, kingHits: 0, lastStarT: 0, lastKingT: 0, hintI: 0, mood: 0, shakeT: 0 };
 const player = { pos: V3(0, 0, 6), vel: V3(), yaw: Math.PI, vy: 0, grounded: true, groundCol: null, stun: 0, invuln: 0, knock: V3(), knockT: 0, coyote: 0, jumpBuf: 0, stepT: 0, throwCd: 0, speed: 0 };
 const flags = {};
 let renderer, scene, camera, W;
@@ -207,10 +207,13 @@ function updatePlayer(dt) {
     Sound.sfxJump();
     for (let i = 0; i < 10; i++) FX.add.spawn({ x: p.pos.x + rnd(-0.3, 0.3), y: p.pos.y + 0.1, z: p.pos.z + rnd(-0.3, 0.3), vy: rnd(0.2, 1), life: 0.7, size: rnd(0.15, 0.3), size1: 0, color: pick(GOLDS), cell: CELL.sparkle, rot: rnd(0, 3) });
   }
+  const stood = p.grounded, feetY = p.pos.y;   // (where her feet were when the frame began)
   if (p.float) { p.vy = 0; p.grounded = false; }
   else p.vy -= PHYS.GRAV * dt;
   p.pos.y += p.vy * dt;
-  const g = p.float ? -1e9 : groundAt(p.pos.x, p.pos.z, p.pos.y);
+  // A step is judged from where she stood, not from where this frame's gravity has just pulled her: at 20-30 fps that dip is 1.5-3.5 cm, enough to make a 31 cm step
+  // (the first plank of the candy bridge) unclimbable, and it threw a scripted walk through the whole bridge (the box "ejection" in resolve() sent her out of the far end)
+  const g = p.float ? -1e9 : groundAt(p.pos.x, p.pos.z, stood ? Math.max(p.pos.y, feetY) : p.pos.y);
   const gc = GROUND_COL;
   if (p.pos.y <= g) {
     const landing = !p.grounded;
@@ -223,7 +226,9 @@ function updatePlayer(dt) {
     else { p.grounded = false; p.coyote = 0.13; p.groundCol = null; }
   }
   if (!p.grounded && Math.random() < dt * 30) FX.add.spawn({ x: p.pos.x + rnd(-0.2, 0.2), y: p.pos.y + rnd(0.2, 0.9), z: p.pos.z + rnd(-0.2, 0.2), life: 0.6, size: rnd(0.12, 0.22), size1: 0, color: pick(GOLDS), cell: CELL.sparkle, rot: rnd(0, 3) });
-  if (p.speed > 0.4 && !p.lockFacing) p.yaw = dampAngle(p.yaw, Math.atan2(p.vel.x, p.vel.z), 11, dt);
+  // she turns to where she is really going. Cutscene walks lerp player.pos themselves and only set player.speed for the walk cycle, so vel stays 0
+  // and atan2(0, 0) is 0: that used to spin her round to face +z (away from the way she walked, and away from the prince) whatever the script had set
+  if (p.speed > 0.4 && !p.lockFacing && p.vel.x * p.vel.x + p.vel.z * p.vel.z > 0.04) p.yaw = dampAngle(p.yaw, Math.atan2(p.vel.x, p.vel.z), 11, dt);
   if (p.grounded && p.speed > 1) { p.stepT += dt * p.speed * 0.5; if (p.stepT > 1) { p.stepT = 0; Sound.sfxStep(); } }
   // model
   clara.root.position.copy(p.pos);
@@ -503,7 +508,8 @@ function updateSoldiers(dt) {
 }
 
 /* ---------------- the Mouse King ---------------- */
-const K = { pos: V3(), yaw: 0, state: 'off', t: 0, dir: V3(), invuln: 0, speed: 0, nextSummon: 0, taunt: 0 };
+const K = { pos: V3(), yaw: 0, state: 'off', t: 0, dir: V3(), invuln: 0, speed: 0, nextSummon: 0, taunt: 0, blocked: 0, detour: 0, detourA: 0, detourT: 0 };
+const _kq = V3();
 function updateKing(dt) {
   if (K.state === 'off') return;
   K.t += dt; K.invuln = Math.max(0, K.invuln - dt);
@@ -515,8 +521,11 @@ function updateKing(dt) {
     case 'stalk':
       if (!fight) break;
       mvx = dx / d; mvz = dz / d; sp = d > 2 ? 1.5 : 0.6;
-      K.yaw = dampAngle(K.yaw, Math.atan2(dx, dz), 5, dt);
-      if (K.t > K.stalkFor) { K.state = 'windup'; K.t = 0; king.a.mode = 'windup'; Sound.sfxSqueak(0.7); Sound.sfxLaugh(); }
+      if (K.detour) {   // wedged between pieces of furniture (the tea table and the ottoman leave a gap narrower than he is): back out the way that is free, then try again
+        mvx = Math.sin(K.detourA); mvz = Math.cos(K.detourA); sp = 1.5; K.detourT -= dt; if (K.detourT <= 0) K.detour = 0;
+      }
+      K.yaw = dampAngle(K.yaw, K.detour ? K.detourA : Math.atan2(dx, dz), 5, dt);
+      if (K.t > K.stalkFor) { K.state = 'windup'; K.t = 0; K.detour = 0; K.blocked = 0; king.a.mode = 'windup'; Sound.sfxSqueak(0.7); Sound.sfxLaugh(); }
       break;
     case 'windup':
       K.yaw = dampAngle(K.yaw, Math.atan2(dx, dz), 8, dt);
@@ -543,6 +552,21 @@ function updateKing(dt) {
     const before = _v3.copy(np);
     resolve(np, 0.5, 0, 1.8);
     if (K.state === 'charge' && before.distanceTo(np) > 0.02) { K.state = 'dizzy'; K.t = 0; king.a.mode = 'dizzy'; Cam.shake = 0.2; Sound.sfxLand(); }
+    if (K.state === 'stalk') {   // pushing against something for half a second without getting anywhere → ask the collisions which way is open and take the one closest to where he wants to go
+      if (d > 2 && Math.hypot(np.x - K.pos.x, np.z - K.pos.z) < sp * dt * 0.4) K.blocked += dt; else K.blocked = Math.max(0, K.blocked - dt * 2);
+      if (K.blocked > 0.5 && !K.detour) {
+        K.blocked = 0;
+        const want = Math.atan2(dx, dz); let best = null, dev0 = 9;
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * TAU, q = _kq.set(K.pos.x + Math.sin(a) * 0.6, 0, K.pos.z + Math.cos(a) * 0.6), qx = q.x, qz = q.z;
+          resolve(q, 0.5, 0, 1.8);
+          if (Math.hypot(q.x - qx, q.z - qz) > 0.03) continue;   // that way is shut as well
+          const dev = Math.abs(Math.atan2(Math.sin(a - want), Math.cos(a - want)));
+          if (dev < dev0) { dev0 = dev; best = a; }
+        }
+        if (best !== null) { K.detour = 1; K.detourA = best; K.detourT = 1.4; }
+      }
+    }
     K.pos.x = np.x; K.pos.z = np.z;
   }
   K.speed = damp(K.speed, sp / 3, 8, dt);
@@ -581,7 +605,7 @@ function pickTarget() {
   const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
   const consider = (pos, isKing) => {
     const dx = pos.x - player.pos.x, dz = pos.z - player.pos.z, d = Math.hypot(dx, dz);
-    if (d > 9.5) return;
+    if (d > (isKing ? 12 : 9.5)) return;   // the king can be hit from a little farther: he may be off screen or stuck behind furniture
     const facing = (dx * fx + dz * fz) / (d || 1);
     const score = d - facing * 1.6 - (isKing ? 0.8 : 0);
     if (score < bs) { bs = score; best = { pos, isKing }; }

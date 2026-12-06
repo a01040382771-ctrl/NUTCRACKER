@@ -78,7 +78,9 @@ const { open } = require('./harness.cjs');
   ok('clear card: shows the opened path first, not a score', fin.stats[0][0] === '열린 숲길' && fin.stats[1][0] === '정확한 눈송이' && fin.kicker === '제3장 · 이야기 끝', fin.stats);
   ok('clear card: the third box lists good and missed snowflakes (all three judgements shown)', fin.stats[2][0] === '좋음 · 놓침' && fin.stats[2][1] === `${plan.want.good} · ${plan.want.miss}`, fin.stats[2]);
   ok('save: result stored and chapter IV unlocked', fin.saved && fin.saved.perfect === plan.want.perfect && fin.saved.total === plan.N && fin.unlocked >= 4 && JSON.stringify(fin.raw) === JSON.stringify(fin.saved), fin.saved);
-  ok('save: opened % matches perfect + good/2 over N', fin.saved.opened === Math.round(((plan.want.perfect + plan.want.good / 2) / plan.N) * 100), { opened: fin.saved.opened });
+  const st3 = await h.stored();
+  ok('save: the browser storage itself holds chapter III as finished and chapter IV as open', !!st3 && st3.unlocked >= 4 && !!st3.done && !!st3.done.snow, { unlocked: st3 && st3.unlocked });
+  ok('save: opened % matches perfect + good/2 over N',fin.saved.opened === Math.round(((plan.want.perfect + plan.want.good / 2) / plan.N) * 100), { opened: fin.saved.opened });
   await shot('clear');
 
   /* 4. the chapter map afterwards */

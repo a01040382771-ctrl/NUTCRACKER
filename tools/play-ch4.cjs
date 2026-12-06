@@ -12,7 +12,7 @@ const { open } = require('./harness.cjs');
   await ev(() => { const n = window.__nut; n.Save.data.unlocked = 4; delete n.Save.data.ch4; n.Story.mapSel = 3; n.Story.openMap(); });
   await page.waitForTimeout(700);
   const map = await ev(() => ({ title: document.getElementById('mapTitle').textContent, stats: document.getElementById('mapStats').textContent, btn: document.getElementById('btnPlayChapter').textContent, disabled: document.getElementById('btnPlayChapter').disabled, veil: !document.getElementById('mapLock').hidden, toc: [...document.querySelectorAll('.toc-state')].map((e) => e.textContent) }));
-  ok('map: chapter IV is playable and lists its three rehearsals', map.title === '과자의 왕국' && !map.disabled && !map.veil && map.btn === '이야기 펼치기' && /리허설 3개/.test(map.stats) && map.toc[3] === '춤 리허설 3개' && map.toc[4] === '꿈의 대공연', map);
+  ok('map: chapter IV is playable and lists its three rehearsals, chapter V stays locked until it is finished', map.title === '과자의 왕국' && !map.disabled && !map.veil && map.btn === '이야기 펼치기' && /리허설 3개/.test(map.stats) && map.toc[3] === '춤 리허설 3개' && map.toc[4] === '잠김', map);
   await shot('map');
 
   /* 2. the intro, then walking in the avenue */
@@ -106,6 +106,8 @@ const { open } = require('./harness.cjs');
   ok('finale: the candy bridge stands over the chocolate river and the palace is lit', fin.bridge === 1 && fin.palace > 0.3, { bridge: fin.bridge, palace: fin.palace });
   ok('clear card: one box per rehearsal, and a button that goes on to chapter V', fin.kicker === '제4장 · 이야기 끝' && fin.stats[0][0] === '캐스터네츠' && fin.stats[0][1] === `${expect.ok} / 6` && fin.stats[1][1] === '83%' && fin.stats[2][1] === '8 / 8' && fin.next && /제5장 · 설탕 요정의 궁전/.test(fin.unlock) && fin.nextLabel === '제5장으로 떠나기', fin.stats);
   ok('save: the chapter is stored as finished, chapter V unlocked and the checkpoint cleared', fin.saved && fin.saved.choco.ok === expect.ok && fin.saved.coffee.pct === 83 && fin.saved.tea.cups === 8 && fin.unlocked >= 5 && fin.cp === null && JSON.stringify(fin.raw) === JSON.stringify(fin.saved) && fin.shot > 1000, { saved: fin.saved, unlocked: fin.unlocked });
+  const st4 = await h.stored();
+  ok('save: the browser storage itself holds chapter IV as finished, chapter V as open and no half-way save', !!st4 && st4.unlocked >= 5 && !!st4.done && !!st4.done.sweets && !st4.ch4, { unlocked: st4 && st4.unlocked, checkpoint: !!(st4 && st4.ch4) });
   await shot('clear');
 
   /* 5. the map afterwards, and leaving cleanly */

@@ -41,6 +41,9 @@ const { open } = require('./harness.cjs');
   await page.waitForTimeout(1200);
   await shot('clear');
   console.log('FINAL', JSON.stringify(await ev(() => { const n = window.__nut; return { mode: n.G.mode, stars: n.G.stars, unlocked: n.Save.data.unlocked, next: !document.getElementById('btnClearNext').hidden }; })));
+  // the finished chapter is in the browser storage itself (not just in memory), and chapter II is open there: what a returning player finds
+  const st1 = await h.stored();
+  console.log(st1 && st1.unlocked === 2 && st1.done && st1.done.mansion ? 'PASS' : 'FAIL', 'the browser storage holds chapter I as finished and chapter II as open', JSON.stringify({ unlocked: st1 && st1.unlocked, mansion: !!(st1 && st1.done && st1.done.mansion) }));
   // "제2장으로 떠나기" goes straight into chapter II
   await ev(() => { window.__nut.DEBUG.timeScale = 4; document.getElementById('btnClearNext').click(); });
   await until(() => window.__nut.G.chapter === 2 && window.__nut.G.phase === 'explore' && window.__nut.G.mode === 'play', 300000, 'ch2 from clear');

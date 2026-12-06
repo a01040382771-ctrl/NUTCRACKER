@@ -84,10 +84,10 @@ const GEO = {
 };
 
 /* rounded box with true circular edges (k segments per corner) */
-function roundBox(w, h, d, r, k = 3) {
-  return cached(`rb${w},${h},${d},${r},${k}`, () => {
+function roundBox(w, h, d, r, k = 3, m = 1) {   // k: segments round each edge; m: segments across the flat middle of each face (more where the box is to be bent)
+  return cached(`rb${w},${h},${d},${r},${k},${m}`, () => {
     r = Math.min(r, w / 2 - 1e-3, h / 2 - 1e-3, d / 2 - 1e-3);
-    const N = 2 * k + 1;
+    const N = 2 * k + m;
     const g = new THREE.BoxGeometry(w, h, d, N, N, N);
     const P = g.attributes.position, Nn = g.attributes.normal;
     const half = [w / 2, h / 2, d / 2];
@@ -109,6 +109,79 @@ function roundBox(w, h, d, r, k = 3) {
     }
     return g;
   });
+}
+
+/* A stuffed cushion, not a box: two puffed panels sewn together round a seam (the seam lies in z = 0), edges bowed in a little between the
+   pointed corners, a button pulled into the middle with soft folds running from it to the four corners, the stuffing settled toward the bottom.
+   Local frame: width along x, height along y (centred), thickness along z (front = +z), d = thickness in the middle.
+   geo.userData: shade[i] (0.7 … 1.05, multiply the colour with it: the folds and the button pocket come out darker), seam (the outline for the piping),
+   corners (the four outline corners, top ones first), front (the z of the surface under the button). */
+function pillowGeo(w, h, d, o = {}) {
+  return cached(`pil${w},${h},${d},${o.rim},${o.sag},${o.fold},${o.dimple}`, () => {
+    const hw = w / 2, hh = h / 2, hz = d / 2, rim = o.rim ?? 0.012, sag = o.sag ?? 0.16, foldA = o.fold ?? 0.016, dimA = o.dimple ?? 0.026;
+    const N = 30, SQ = 12, BOW = 0.08;
+    const g = new THREE.BoxGeometry(2, 2, 2, N, N, 4);
+    const P = g.attributes.position, shade = new Float32Array(P.count);
+    const xy = (u, v) => {              // box-face coordinates (−1 … 1) → the outline in the cushion plane: rounded square, edges bowed in between the corners
+      const au = Math.abs(u), av = Math.abs(v), m = Math.max(au, av), l = Math.pow(Math.pow(au, SQ) + Math.pow(av, SQ), 1 / SQ), f = l > 1e-6 ? m / l : 1;
+      const uu = u * f, vv = v * f;
+      return [uu * hw * (1 - BOW * (1 - vv * vv) * uu * uu), vv * hh * (1 - BOW * (1 - uu * uu) * vv * vv)];
+    };
+    for (let i = 0; i < P.count; i++) {
+      const u = P.getX(i), v = P.getY(i), s = P.getZ(i);
+      const [X, Y] = xy(u, v);
+      const t = Math.sqrt(Math.max(0, (1 - u * u) * (1 - v * v)));       // 0 along the seam, 1 in the middle
+      const r = Math.hypot(X, Y), th = Math.atan2(Y, X);
+      const dimple = Math.exp(-(r * r) / (0.065 * 0.065));               // the button pocket
+      const x1 = r / 0.14, fold = Math.pow(0.5 * (1 - Math.cos(4 * th)), 1.4) * x1 * Math.exp(1 - x1);   // folds along the diagonals: start at the button, fade toward the edge
+      const body = (hz - rim) * t * (1 + sag * (-Y / (hh || 1)));
+      const dep = Math.min(body * 0.85, dimA * dimple + foldA * fold * t);
+      const zf = rim + body - dep, zb = -(rim + body * 0.9 - dep * 0.7);
+      P.setXYZ(i, X, Y, lerp(zb, zf, (s + 1) / 2));
+      shade[i] = (1 - 0.3 * dimple - 0.16 * fold * t) * (0.84 + 0.16 * smoothstep(0, 0.4, t)) * (1 + 0.05 * t);
+    }
+    g.computeVertexNormals(); smoothSeams(g);
+    const seam = [], K = 22;
+    for (let k = 0; k < 4 * K; k++) {
+      const e = Math.floor(k / K), q = ((k % K) / K) * 2 - 1;
+      const [X, Y] = e === 0 ? xy(1, q) : e === 1 ? xy(-q, 1) : e === 2 ? xy(-1, -q) : xy(q, -1);
+      seam.push(new THREE.Vector3(X, Y, 0));
+    }
+    const c = (u, v) => { const [X, Y] = xy(u, v); return new THREE.Vector3(X, Y, 0); };
+    g.userData = { shade, seam, corners: [c(-1, 1), c(1, 1), c(-1, -1), c(1, -1)], front: hz - dimA };
+    return g;
+  });
+}
+/* where a leaning cushion has to be moved so that it just touches the back (its furthest point toward −x lies on x = backX) and the seat under it (its lowest point on y = seatY):
+   R is the rotation it is placed with; the result [dx, dy] is added to its position */
+function pillowRest(geo, R, backX, seatY) {
+  const P = geo.attributes.position, v = new THREE.Vector3();
+  let mnx = 1e9, mny = 1e9;
+  for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(R); if (v.x < mnx) mnx = v.x; if (v.y < mny) mny = v.y; }
+  return [backX - mnx, seatY - mny];
+}
+/* the gold tassel hanging from a cushion corner (local: hangs down −y from the origin, the cord loop on top) */
+function tasselGeo() {
+  return cached('tassel', () => {
+    const head = lathe([[0.0, 0.0], [0.011, -0.003], [0.015, -0.014], [0.011, -0.024], [0.008, -0.03], [0.017, -0.042], [0.027, -0.066], [0.031, -0.098], [0.029, -0.126], [0.0, -0.126]], 14, 0);
+    return head;
+  });
+}
+/* a whole piped, buttoned, tasselled cushion: body into `sat` (colour × the shade of the folds), gold piping / button / tassels into `gld`; M places it */
+function addPillow(sat, gld, M, o = {}) {
+  const w = o.w ?? 0.54, h = o.h ?? 0.5, d = o.d ?? 0.2;
+  const geo = pillowGeo(w, h, d, o), U = geo.userData;
+  const base = new THREE.Color(o.color ?? '#b52d4c'), tmp = new THREE.Color(), sh = U.shade;
+  sat.add(geo, (x, y, z, i) => tmp.copy(base).multiplyScalar(sh[i]), M);
+  const gcol = o.gold ?? '#e2b64a', pcol = o.piping ?? gcol, G = gld || sat;
+  if (o.pipe !== false) G.add(tubeGeo(U.seam, o.pipeR ?? 0.011, 128, 6, true), pcol, M);
+  if (o.button !== false) G.add(GEO.sph(10, 8), gcol, new THREE.Matrix4().copy(M).multiply(TRS(0, 0, U.front + 0.004, 0, 0, 0, 0.02, 0.02, 0.014)));
+  if (o.tassels !== false) for (const k of (o.tasselAt ?? [0, 1])) {
+    const cp = U.corners[k];
+    G.add(tasselGeo(), gcol, new THREE.Matrix4().copy(M).multiply(TRS(cp.x * 1.01, cp.y * 1.01 + 0.004, 0)));
+    G.add(GEO.sph(8, 6), gcol, new THREE.Matrix4().copy(M).multiply(TRS(cp.x, cp.y, 0, 0, 0, 0, 0.017)));
+  }
+  return geo;
 }
 
 /* lathe from [r,y] pairs, optional Catmull-Rom smoothing (seam placed at the back) */
@@ -150,6 +223,37 @@ function deform(geo, fn) {
 function tubeGeo(points, radius, tubSeg = 48, radSeg = 8, closed = false) {
   const curve = new THREE.CatmullRomCurve3(points.map((p) => (p.isVector3 ? p : new THREE.Vector3(p[0], p[1], p[2]))), closed);
   return new THREE.TubeGeometry(curve, tubSeg, radius, radSeg, closed);
+}
+/* a tube whose thickness changes along its length: rf(t) (t = 0 … 1) scales the ring at t, so a moustache, a curl or a tassel can taper to a point */
+function taperTube(points, rf, segs = 48, radSeg = 8, radius = 1) {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => (p.isVector3 ? p : new THREE.Vector3(p[0], p[1], p[2]))));
+  const g = new THREE.TubeGeometry(curve, segs, radius, radSeg, false);
+  const P = g.attributes.position, v = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i = 0; i <= segs; i++) {
+    curve.getPointAt(i / segs, c); const k = rf(i / segs);
+    for (let j = 0; j <= radSeg; j++) { const idx = i * (radSeg + 1) + j; v.fromBufferAttribute(P, idx).sub(c).multiplyScalar(k).add(c); P.setXYZ(idx, v.x, v.y, v.z); }
+  }
+  g.computeVertexNormals();
+  return g;
+}
+/* a feather: a thin curved blade standing on its quill along +y, broad side towards +z, the tip bending back (-z) by `bend`; the edge is notched like barbs.
+   Vertex colours are left to the Batch (a colour function of height works well for a white-to-red tip). */
+function featherGeo(len, wid, bend, segs = 24, barbs = 16) {
+  const pos = [], idx = [];
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs, y = len * t, z = -bend * len * t * t;
+    const taper = Math.pow(Math.sin(Math.PI * Math.pow(Math.min(1, t * 0.98 + 0.02), 0.7)), 0.85);
+    const w = wid * taper * (1 + 0.1 * Math.sin(t * barbs * TAU) * smoothstep(0.1, 0.4, t));
+    for (let k = -1; k <= 1; k++) pos.push(k * w, y, z + 0.16 * w * (1 - k * k));   // (the middle is the quill, a little forward: the blade is a shallow trough)
+  }
+  for (let i = 0; i < segs; i++) {
+    const a = i * 3, b = a + 3;
+    idx.push(a, b, a + 1, a + 1, b, b + 1, a + 1, b + 1, a + 2, a + 2, b + 1, b + 2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx); g.computeVertexNormals();
+  return g;
 }
 function starShape(R, r, n = 5) {
   const s = new THREE.Shape();

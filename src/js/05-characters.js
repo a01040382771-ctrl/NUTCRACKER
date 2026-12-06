@@ -3,6 +3,259 @@
    All built from lathes, tubes and rounded solids, baked per joint.
    ===================================================================== */
 
+/* ---------------- the Prince's cape ----------------
+   A crimson cape clasped at the back of his shoulders with gold, lined in ivory satin and edged in gold. It is a grid of points (the outside, the lining a few millimetres behind it,
+   and a rim between them), laid out each frame from a few numbers: how far it stands behind his spine at each height (CAPE.Z0: clear of his bodice, sash, belt and tunic by 3 cm or more,
+   so nothing of him can come through it), how wide it is and how far behind his spine its side edges stand (CAPE.XE, CAPE.ZE: the sides stay behind the plane his arms move in), and
+   how far it is swung back from the top (the swing grows towards the hem, so it trails like a hanging cloth and not like a plank). Pleats run down it and a ripple runs down them.
+   The top row never moves: it is the line the cape hangs from, clasped over his shoulders (two gold clasps and a chain across his chest). */
+const CAPE = {
+  NU: 31, NV: 28, L: 1.06, TOP: 0.545, T: 0.007,
+  Z0: [[0.545, 0.108], [0.5, 0.17], [0.47, 0.205], [0.43, 0.238], [0.3, 0.262], [0.1, 0.24], [0.0, 0.238], [-0.1, 0.252], [-0.2, 0.28], [-0.52, 0.34]],   // [height at rest, distance behind the spine of the cape's middle line]
+  XE: [[0, 0.2], [0.06, 0.255], [0.16, 0.31], [0.4, 0.345], [0.7, 0.385], [1, 0.44]],                                                                       // [v, half-width]
+  ZE: [[0, 0.1], [0.06, 0.11], [0.16, 0.13], [0.5, 0.14], [1, 0.16]],                                                                                       // [v, distance behind the spine of the side edges]
+};
+function capeTab(T, x) {   // piecewise-linear table lookup; the table's first column is ascending or descending
+  const up = T[T.length - 1][0] > T[0][0];
+  for (let i = 1; i < T.length; i++) { const a = T[i - 1], b = T[i]; if (up ? x <= b[0] : x >= b[0]) return lerp(a[1], b[1], clamp((x - a[0]) / (b[0] - a[0]), 0, 1)); }
+  return T[T.length - 1][1];
+}
+function buildPrinceCape(C) {
+  const { NU, NV, L, TOP, T } = CAPE, G = NU * NV;
+  /* the boundary of the grid, going round so that a rim quad between two neighbours and the two skins faces outwards: along the top from right to left, down the left side, along the hem from left to right, up the right side */
+  const ring = [];
+  for (let i = NU - 1; i >= 0; i--) ring.push([i, 0]);
+  for (let j = 1; j < NV; j++) ring.push([0, j]);
+  for (let i = 1; i < NU; i++) ring.push([i, NV - 1]);
+  for (let j = NV - 2; j >= 1; j--) ring.push([NU - 1, j]);
+  const B = ring.length, V = 2 * G + 2 * B;
+  const pos = new Float32Array(V * 3), nor = new Float32Array(V * 3), uv = new Float32Array(V * 2), idx = [];
+  const at = (i, j) => i + j * NU;
+  for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
+    const s = (2 * i) / (NU - 1) - 1, v = j / (NV - 1), a = at(i, j);
+    uv[a * 2] = 0.003 + 0.494 * (s + 1) / 2; uv[a * 2 + 1] = 1 - v;                      // outside: the left half of the picture
+    uv[(G + a) * 2] = 0.503 + 0.494 * (1 - s) / 2; uv[(G + a) * 2 + 1] = 1 - v;          // lining: the right half (mirrored: it is seen from the other side)
+  }
+  for (let j = 0; j < NV - 1; j++) for (let i = 0; i < NU - 1; i++) {
+    const a = at(i, j), b = a + 1, c = a + NU, d = c + 1;
+    idx.push(a, b, c, b, d, c);                                                          // outside
+    idx.push(G + a, G + c, G + b, G + b, G + c, G + d);                                  // lining (the other way round)
+  }
+  for (let k = 0; k < B; k++) {                                                          // rim: outside → lining along the boundary
+    const k2 = (k + 1) % B, A0 = 2 * G + k * 2, B0 = A0 + 1, A1 = 2 * G + k2 * 2, B1 = A1 + 1;
+    if (k2 === 0) continue;
+    idx.push(A0, A1, B1, A0, B1, B0);
+    uv[A0 * 2] = uv[B0 * 2] = uv[A1 * 2] = uv[B1 * 2] = 0.9985; uv[A0 * 2 + 1] = uv[B0 * 2 + 1] = uv[A1 * 2 + 1] = uv[B1 * 2 + 1] = 0.9985;
+  }
+  const geo = new THREE.BufferGeometry();
+  const pa = new THREE.BufferAttribute(pos, 3), na = new THREE.BufferAttribute(nor, 3); pa.setUsage(THREE.DynamicDrawUsage); na.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('position', pa); geo.setAttribute('normal', na); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(new THREE.BufferAttribute(new Uint16Array(idx), 1));
+  const mat = new THREE.MeshStandardMaterial({ map: TEX.princeCape, roughness: 0.58, metalness: 0.04, envMapIntensity: 0.7 });
+  const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.castShadow = true; mesh.name = 'prince-cape';
+
+  const X = new Float32Array(G), Y = new Float32Array(G), Z = new Float32Array(G), N3 = new Float32Array(G * 3), DX = new Float32Array(G), DY = new Float32Array(G), DZ = new Float32Array(G);
+  const st = { swing: 0.09, sway: 0, t0: 0 };
+  /* the parts of him the cape must lie outside of when they move: [ax, ay, az, bx, by, bz, radius] (two arms of two pieces, two legs, in the body's own coordinates); set each frame from the joints */
+  const caps = new Float32Array(7 * 8), floor = { e: [0, 1, 0], by: 0.6 };
+  /* push every point (the top row stays) out of the capsules, backwards: a cloth over an arm that swings back, or a leg that kicks back, is pushed back by it */
+  const pushOut = () => {
+    for (let a = 0; a < NU; a++) { DX[a] = 0; DY[a] = 0; DZ[a] = 0; }
+    for (let a = NU; a < G; a++) {
+      let px = X[a], py = Y[a], pz = Z[a];
+      for (let c = 0; c < caps.length; c += 7) {
+        const ax = caps[c], ay = caps[c + 1], az = caps[c + 2], abx = caps[c + 3] - ax, aby = caps[c + 4] - ay, abz = caps[c + 5] - az, r = caps[c + 6], l2 = abx * abx + aby * aby + abz * abz;
+        let q = l2 > 1e-9 ? ((px - ax) * abx + (py - ay) * aby + (pz - az) * abz) / l2 : 0; q = q < 0 ? 0 : q > 1 ? 1 : q;
+        const dx = px - (ax + abx * q), dy = py - (ay + aby * q), dz = pz - (az + abz * q), d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < r * r) {   // onto the capsule's surface, on its back side: the direction out of the capsule with its backward part always backward
+          const bz = -Math.abs(dz) - (d2 < 1e-6 ? 1e-3 : 0), nl = Math.hypot(dx, dy, bz) || 1, cx = ax + abx * q, cy = ay + aby * q, cz = az + abz * q;
+          px = cx + (dx / nl) * r; py = cy + (dy / nl) * r; pz = cz + (bz / nl) * r;
+        }
+      }
+      DX[a] = px - X[a]; DY[a] = py - Y[a]; DZ[a] = pz - Z[a];
+    }
+    for (let a = 0; a < G; a++) { X[a] += DX[a]; Y[a] += DY[a]; Z[a] += DZ[a]; }
+  };
+  /* smooth the pushes (one pass of a 1-2-1 blur over the grid), so that the cloth swells round an arm instead of being dented by it */
+  const relax = () => {
+    for (let a = 0; a < G; a++) { DX[a] = X[a]; DY[a] = Y[a]; DZ[a] = Z[a]; }
+    for (let j = 1; j < NV - 1; j++) for (let i = 1; i < NU - 1; i++) {
+      const a = at(i, j), w = (o) => 0.36 * o[a] + 0.12 * (o[a - 1] + o[a + 1] + o[a - NU] + o[a + NU]) + 0.04 * (o[a - NU - 1] + o[a - NU + 1] + o[a + NU - 1] + o[a + NU + 1]);
+      const bx = w(DX), by = w(DY), bz = w(DZ);
+      X[a] = bx; Y[a] = by; Z[a] = Math.min(bz, DZ[a] + 0.03);
+    }
+  };
+  /* lay the cape out: swing = how far it is swung back at the hem (radians), sway = how far its hem has swung sideways (m), flutter = height of the ripple (m) */
+  const shape = (swing, sway, flutter, t, flare) => {
+    let y = TOP, off = 0, bPrev = 0;
+    for (let j = 0; j < NV; j++) {
+      const v = j / (NV - 1), beta = swing * Math.pow(v, 1.15);
+      if (j > 0) { const dl = L / (NV - 1), bm = (beta + bPrev) / 2; y -= dl * Math.cos(bm); off += dl * Math.sin(bm); }
+      bPrev = beta;
+      const yRest = TOP - L * v, tun = (flare - 1) * 0.24 * smoothstep(0.12, -0.04, yRest), dc = capeTab(CAPE.Z0, yRest) + off + tun, xe = capeTab(CAPE.XE, v), de = capeTab(CAPE.ZE, v) + off * 0.85;   // (the tunic's skirt flares out when he turns or leaps: the cape stands off it by as much)
+      const sb = Math.sin(beta), cb = Math.cos(beta), droop = Math.max(0, 1 - v / 0.16);
+      for (let i = 0; i < NU; i++) {
+        const s = (2 * i) / (NU - 1) - 1, a = at(i, j), x = xe * s;
+        const dist = dc + (de - dc) * s * s;                                              // distance behind the spine: the middle line at the back, the sides curving forward
+        const kp = 5.2 * (1.35 - 0.35 * v), pleat = (0.004 + 0.032 * Math.pow(v, 1.15)) * Math.sin(kp * Math.PI * s + 0.6) * (1 - 0.25 * s * s);
+        const ripple = flutter * Math.pow(v, 1.2) * Math.sin(3.4 * Math.PI * s + t * 5.3 - 7 * v);
+        const out = pleat + ripple;                                                       // along the cape's outward normal (back and a little up)
+        X[a] = x + sway * Math.pow(v, 1.5) * (1 - 0.5 * Math.abs(s));
+        Y[a] = y + out * sb - droop * Math.max(0, Math.abs(x) - 0.06) * 0.2 - (j === NV - 1 ? 0.012 * Math.sin(s * Math.PI * 6) : 0);
+        Z[a] = -(dist * cb + out * cb) - 0 ;
+      }
+    }
+    pushOut(); relax(); pushOut(); relax(); pushOut();   // (pushed, smoothed, pushed again: a rounded swelling over a limb, never less than the clearance)
+    /* the floor: no point of the cape is lower than his feet (his body's y axis, in the body's coordinates, is tilted when he leans) */
+    { const e = floor.e, fy = 0.014 - floor.by;   // the lowest the cape may be, in the body's coordinates measured from his feet
+      for (let a = NU; a < G; a++) { const yr = e[0] * X[a] + e[1] * Y[a] + e[2] * Z[a]; if (yr < fy) Y[a] += (fy - yr) / Math.max(0.3, e[1]); } }
+    /* normals from the grid (the outside faces away from his back) */
+    for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
+      const a = at(i, j), i0 = Math.max(0, i - 1), i1 = Math.min(NU - 1, i + 1), j0 = Math.max(0, j - 1), j1 = Math.min(NV - 1, j + 1);
+      const ux = X[at(i1, j)] - X[at(i0, j)], uy = Y[at(i1, j)] - Y[at(i0, j)], uz = Z[at(i1, j)] - Z[at(i0, j)];
+      const vx = X[at(i, j1)] - X[at(i, j0)], vy = Y[at(i, j1)] - Y[at(i, j0)], vz = Z[at(i, j1)] - Z[at(i, j0)];
+      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; N3[a * 3] = nx / l; N3[a * 3 + 1] = ny / l; N3[a * 3 + 2] = nz / l;
+    }
+    /* the two skins and the rim */
+    for (let a = 0; a < G; a++) {
+      const nx = N3[a * 3], ny = N3[a * 3 + 1], nz = N3[a * 3 + 2], m = a * 3, m2 = (G + a) * 3;
+      pos[m] = X[a]; pos[m + 1] = Y[a]; pos[m + 2] = Z[a]; nor[m] = nx; nor[m + 1] = ny; nor[m + 2] = nz;
+      pos[m2] = X[a] - nx * T; pos[m2 + 1] = Y[a] - ny * T; pos[m2 + 2] = Z[a] - nz * T; nor[m2] = -nx; nor[m2 + 1] = -ny; nor[m2 + 2] = -nz;
+    }
+    for (let k = 0; k < B; k++) {
+      const a = at(ring[k][0], ring[k][1]), A0 = (2 * G + k * 2) * 3, B0 = A0 + 3;
+      for (let q = 0; q < 3; q++) { pos[A0 + q] = pos[a * 3 + q]; nor[A0 + q] = nor[a * 3 + q]; pos[B0 + q] = pos[(G + a) * 3 + q]; nor[B0 + q] = nor[(G + a) * 3 + q]; }
+    }
+    pa.needsUpdate = true; na.needsUpdate = true;
+  };
+  shape(st.swing, 0, 0.003, 0, 1);
+  geo.computeBoundingSphere();
+
+  /* the clasps at the corners of its top edge, and a chain over his shoulders and across his chest, with a small medallion: the gold the cape hangs from */
+  const gb = new Batch(MAT.gold), gold = '#e4b95f', goldL = '#f6dc92', ruby = '#c0304a';
+  for (const sx of [-1, 1]) {
+    gb.add(GEO.cyl(14), gold, TRS(sx * 0.2, 0.512, -0.108, Math.PI / 2 - 0.45, sx * 0.35, 0, 0.03, 0.012, 0.03));
+    gb.add(GEO.torus(0.03, 0.005, 5, 16), goldL, TRS(sx * 0.2, 0.512, -0.115, 0.2, sx * 0.35, 0));
+    gb.add(GEO.sph(8, 6), ruby, TRS(sx * 0.2, 0.512, -0.118, 0, 0, 0, 0.012));
+    const pts = [[sx * 0.2, 0.516, -0.092], [sx * 0.2, 0.534, -0.04], [sx * 0.168, 0.54, 0.03], [sx * 0.118, 0.522, 0.1], [sx * 0.07, 0.49, 0.152], [sx * 0.03, 0.455, 0.19]];
+    gb.add(taperTube(pts, () => 1, 20, 5, 0.0058), gold);
+  }
+  { const pts = [[-0.03, 0.455, 0.19], [0, 0.44, 0.205], [0.03, 0.455, 0.19]]; gb.add(taperTube(pts, () => 1, 6, 5, 0.0058), gold); }
+  gb.add(GEO.cyl(16), gold, TRS(0, 0.43, 0.208, Math.PI / 2 - 0.12, 0, 0, 0.026, 0.009, 0.026));
+  gb.add(starGeo(0.02, 0.009, 0.006, 0.003), goldL, TRS(0, 0.43, 0.219, -0.12, 0, 0));
+  const goldMesh = gb.build({ name: 'prince-cape-gold' });
+
+  /* each frame: W walking (0…1), A in the air (0…1), lean (the body's forward lean), twist, roll, t the time, dt the step */
+  const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3(), _m = new THREE.Matrix4(), _e = new THREE.Euler();
+  const setCaps = (f) => {
+    const d = f.d; if (!d) return;
+    let c = 0;
+    const put = (ax, ay, az, bx, by, bz, r) => { caps[c++] = ax; caps[c++] = ay; caps[c++] = az; caps[c++] = bx; caps[c++] = by; caps[c++] = bz; caps[c++] = r; };
+    for (const arm of [d.armL, d.armR]) {   // the sleeve (shoulder → elbow) and the forearm (elbow → hand), a little fatter than they are
+      const S = arm.sh.position; _q.copy(arm.sh.quaternion); _v.set(0, -0.2, 0).applyQuaternion(_q); const ex = S.x + _v.x, ey = S.y + _v.y, ez = S.z + _v.z;
+      _q2.copy(_q).multiply(arm.el.quaternion); _v.set(0, -0.2, 0).applyQuaternion(_q2);
+      put(S.x, S.y, S.z, ex, ey, ez, 0.075); put(ex, ey, ez, ex + _v.x, ey + _v.y, ez + _v.z, 0.062);
+    }
+    for (const leg of [d.legL, d.legR]) {   // the leg down to the top of the boot, and the boot (its sole is 0.55 below the hip, and the foot reaches 9 cm forward and back of the leg)
+      const H = leg.position; _v.set(0, -0.44, 0).applyQuaternion(leg.quaternion); const kx = H.x + _v.x, ky = H.y + _v.y, kz = H.z + _v.z;
+      _v.set(0, -0.58, 0).applyQuaternion(leg.quaternion); put(H.x, H.y, H.z, kx, ky, kz, 0.072); put(kx, ky, kz, H.x + _v.x, H.y + _v.y, H.z + _v.z, 0.098);
+    }
+  };
+  const update = (f) => {
+    const dt = clamp(f.dt || 0.016, 0.001, 0.1), k = 1 - Math.exp(-7 * dt);
+    setCaps(f);
+    _e.set(f.lean || 0, f.twist || 0, f.roll || 0, 'XYZ'); _m.makeRotationFromEuler(_e); floor.e = [_m.elements[1], _m.elements[5], _m.elements[9]]; floor.by = f.by === undefined ? 0.6 : f.by;
+    /* a leg kicked far back (a leap, an arabesque) throws the cape back with it: the cape streams out behind and does not have to be dented by the leg */
+    const back = f.d ? Math.max(0, f.d.legL.rotation.x, f.d.legR.rotation.x) : 0;
+    const swingT = Math.max(0.02, 0.07 + 0.2 * (f.W || 0) + 0.28 * (f.A || 0) + 0.5 * Math.max(0, back - 0.5) + 0.025 * Math.sin(f.t * 1.7) - 0.5 * (f.lean || 0));
+    const swayT = -(f.twist || 0) * 0.12 - (f.roll || 0) * 0.5 + 0.012 * Math.sin(f.t * 1.3 + 0.6) + 0.035 * (f.s || 0) * (f.W || 0);
+    st.swing += (swingT - st.swing) * k; st.sway += (swayT - st.sway) * k;
+    shape(st.swing, st.sway, 0.003 + 0.012 * (f.W || 0) + 0.022 * (f.A || 0), f.t, f.flare || 1);
+  };
+  return { mesh, gold: goldMesh, update, state: st };
+}
+
+/* the prince's tunic torso (a lathe profile) and the order sash worn over it.
+   The sash used to be a torus ring tilted across the chest: only its middle poked out of the cloth, so it looked like a floating blue banana. Now it is a band of satin laid on the
+   tunic's own surface (the profile is read back through the same spline the lathe uses): from under his right epaulette diagonally across the chest to a rosette with two tails at his
+   left hip, then up behind to the shoulder again; it has a gold piping along both edges. */
+const PRINCE_TORSO = [[0.0, 0.08], [0.165, 0.08], [0.17, 0.2], [0.19, 0.34], [0.2, 0.43], [0.16, 0.49], [0.07, 0.53], [0.0, 0.535]];
+/* the radius of a lathe body at height y, read back through the same spline the lathe itself uses (its surface is a straight line between those samples) */
+function lathR(pts, smooth = 16) {
+  const prof = new THREE.SplineCurve(pts.map((p) => new THREE.Vector2(p[0], p[1]))).getPoints(smooth);
+  return (y) => {
+    for (let i = 1; i < prof.length; i++) { const a = prof[i - 1], b = prof[i]; if (a.y !== b.y && (y - a.y) * (y - b.y) <= 0) return lerp(a.x, b.x, (y - a.y) / (b.y - a.y)); }
+    return prof[prof.length - 1].x;
+  };
+}
+function princeSash(bd, col, trim) {
+  const rAt = lathR(PRINCE_TORSO);   // the tunic's radius at height y
+  const NS = 96, ym = 0.335, am = 0.15, ph = -1.2, hv = 0.027;
+  const VS = [-1, -0.93, -0.8, -0.6, -0.3, 0, 0.3, 0.6, 0.8, 0.93, 1], NW = VS.length;
+  const cGold = new THREE.Color(trim), cSash = new THREE.Color(col), cols = [], pos = [], uv = [], idx = [];
+  for (let i = 0; i < NS; i++) {
+    const f = (i / NS) * TAU - Math.PI, yc = ym + am * Math.cos(f - ph);   // f = 0 is straight ahead (+z), growing towards his left (+x)
+    for (let j = 0; j < NW; j++) {
+      const v = VS[j], y = yc + v * hv, r = rAt(y) + 0.0035 + 0.0045 * (1 - v * v);   // a flat, slightly rounded section lying on the cloth
+      pos.push(Math.sin(f) * r, y, Math.cos(f) * r); uv.push(i / NS, (v + 1) / 2);
+      cols.push(Math.abs(v) > 0.9 ? cGold : cSash);
+    }
+  }
+  for (let i = 0; i < NS; i++) for (let j = 0; j < NW - 1; j++) {
+    const a = i * NW + j, b = ((i + 1) % NS) * NW + j, c = ((i + 1) % NS) * NW + j + 1, d = i * NW + j + 1;
+    idx.push(a, b, d, b, c, d);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
+  bd.add(g, (x, y, z, i) => cols[i]);
+  // the rosette on his left hip, with its two tails hanging over the belt
+  const fr = 1.25, yr = ym + am * Math.cos(fr - ph), rr = rAt(yr) + 0.012;
+  bd.push(TRS(Math.sin(fr) * rr, yr, Math.cos(fr) * rr, 0, fr, 0));
+  for (const s of [-1, 1]) {
+    bd.add(GEO.torus(0.05, 0.017, 8, 18), col, TRS(s * 0.052, 0, 0.004, 0, 0, s * 0.35, 1, 0.78, 0.6));
+    bd.add(GEO.box(), col, TRS(s * 0.032, -0.088, 0, -0.16, 0, s * 0.12, 0.036, 0.17, 0.011));
+    bd.add(GEO.box(), trim, TRS(s * 0.032 + s * 0.004, -0.168, 0.003, -0.16, 0, s * 0.12, 0.038, 0.008, 0.013));   // a gold tip on each tail
+  }
+  bd.add(GEO.sph(10, 8), col, TRS(0, 0, 0.012, 0, 0, 0, 0.03));
+  bd.add(GEO.sph(10, 8), trim, TRS(0, 0, 0.034, 0, 0, 0, 0.018, 0.018, 0.012));
+  bd.pop();
+}
+
+/* the prince's cut-off nape: a piece of hair that hugs the back of his head under the cap and ends in an arch (high behind the ears, low at the middle of the neck).
+   Below the cap's back edge he had bare skin; a lathe ring left a hard vertical seam, so this follows the head's own ellipsoid, offset outwards, and blends in at the sides. */
+function princeNapeGeo() {
+  const HA = 0.255, HB = 0.255 * 1.04, HC = 0.255 * 0.97;   // the head's radii (x, y, z); the origin is its centre
+  const NU = 30, NV = 10, TM = 1.8, PT = 1.5, PS = 1.9, PB = 2.5;
+  const pos = [], uv = [], idx = [];
+  for (let i = 0; i <= NU; i++) {
+    const th = (i / NU * 2 - 1) * TM, w = Math.abs(th) / TM;               // th = 0 is exactly behind
+    const pb = lerp(PS, PB, 1 - smoothstep(0.3, 1, w));                    // the hairline: a rounded U, level across the middle and rising towards the ears
+    const top = 0.012 + 0.018 * Math.pow(1 - w, 1.3);                      // thick where the cap above is thick (behind), thin at the sides
+    for (let j = 0; j <= NV; j++) {
+      const v = j / NV, ps = lerp(PT, pb, v), sp = Math.sin(ps);
+      const hx = -sp * Math.sin(th) * HA, hy = Math.cos(ps) * HB, hz = -sp * Math.cos(th) * HC;
+      let nx = hx / (HA * HA), ny = hy / (HB * HB), nz = hz / (HC * HC); const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
+      const off = 0.004 + (top - 0.004) * Math.pow(1 - v, 1.6);
+      pos.push(hx + nx * off, hy + ny * off, hz + nz * off); uv.push(i / NU, v);
+    }
+  }
+  for (let i = 0; i < NU; i++) for (let j = 0; j < NV; j++) {
+    const a = i * (NV + 1) + j, b = (i + 1) * (NV + 1) + j, c = (i + 1) * (NV + 1) + j + 1, d = i * (NV + 1) + j + 1;
+    idx.push(a, b, d, b, c, d);
+  }
+  // outward-facing triangles: the winding follows from which way th and ps run, so check it on one quad and flip if it came out the other way
+  const mid = Math.floor(NU / 2) * (NV + 1) + 3, nb = mid + (NV + 1), nd = mid + 1;
+  const e1 = [pos[nb * 3] - pos[mid * 3], pos[nb * 3 + 1] - pos[mid * 3 + 1], pos[nb * 3 + 2] - pos[mid * 3 + 2]], e2 = [pos[nd * 3] - pos[mid * 3], pos[nd * 3 + 1] - pos[mid * 3 + 1], pos[nd * 3 + 2] - pos[mid * 3 + 2]];
+  const cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+  if (cr[0] * pos[mid * 3] + cr[1] * pos[mid * 3 + 1] + cr[2] * pos[mid * 3 + 2] < 0) for (let k = 0; k < idx.length; k += 3) { const t = idx[k + 1]; idx[k + 1] = idx[k + 2]; idx[k + 2] = t; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+
 /* ---------------- shared doll rig (Clara · Sugar Plum Fairy · Prince) ---------------- */
 /* opts.lod: a lighter build for crowds (the corps de ballet); without it every count below is exactly the original */
 function buildDoll(kind, opts = {}) {
@@ -96,12 +349,11 @@ function buildDoll(kind, opts = {}) {
     bd.add(neck, C.metal || '#e8c070', TRS(0, 0.5, 0.012));
     bd.add(GEO.sph(8, 6), C.accent || '#f19bb3', TRS(0, 0.475, 0.055, 0, 0, 0, 0.014));
   } else {
-    bd.add(lathe([[0.0, 0.08], [0.165, 0.08], [0.17, 0.2], [0.19, 0.34], [0.2, 0.43], [0.16, 0.49], [0.07, 0.53], [0.0, 0.535]], 28, 16), shade(C.dress, 0.04));
+    bd.add(lathe(PRINCE_TORSO, 28, 16), shade(C.dress, 0.04));
     const belt = new THREE.TorusGeometry(0.168, 0.02, 6, 32); belt.rotateX(Math.PI / 2);
     bd.add(belt, C.trim, TRS(0, 0.1, 0));
-    const sash = new THREE.TorusGeometry(0.2, 0.026, 6, 32); sash.rotateX(Math.PI / 2);
-    bd.add(sash, C.sash, TRS(0, 0.3, 0.0, 0, 0, 0.55, 0.95, 1, 0.97));
-    for (let i = 0; i < 4; i++) { bd.add(GEO.box(), C.trim, TRS(0, 0.22 + i * 0.055, 0.178 + i * 0.006, 0, 0, 0, 0.12 - i * 0.012, 0.012, 0.012)); bd.add(GEO.sph(6, 4), C.trim, TRS(0, 0.22 + i * 0.055, 0.186 + i * 0.006, 0, 0, 0, 0.014)); }
+    princeSash(bd, C.sash, C.trim);
+    for (let i = 0; i < 3; i++) { bd.add(GEO.box(), C.trim, TRS(0, 0.22 + i * 0.055, 0.178 + i * 0.006, 0, 0, 0, 0.12 - i * 0.012, 0.012, 0.012)); bd.add(GEO.sph(6, 4), C.trim, TRS(0, 0.22 + i * 0.055, 0.186 + i * 0.006, 0, 0, 0, 0.014)); }
     for (const s of [-1, 1]) { bd.add(GEO.cyl(16), C.trim, TRS(s * 0.17, 0.48, 0, 0, 0, s * 0.35, 0.075, 0.03, 0.075)); }
     bd.add(GEO.cyl(16), C.dress, TRS(0, 0.545, 0, 0, 0, 0, 0.07, 0.05, 0.07));
     bd.add(GEO.torus(0.07, 0.012, 6, 20), C.trim, TRS(0, 0.57, 0, Math.PI / 2, 0, 0));
@@ -111,17 +363,11 @@ function buildDoll(kind, opts = {}) {
   body.add(torso);
 
   /* --- cape for the prince --- */
-  let cape = null;
+  let cape = null, capeFx = null;
   if (isPrince) {
-    const cb = new Batch(MAT.satin);
-    const dg = drapeGeo(0.5, 1.05, 3, 0.04, { flare: 0.5, segX: 24, segY: 14 });
-    cb.add(dg, '#8a2140', TRS(0, 0, 0, 0.12, Math.PI, 0));
-    const trimG = new THREE.CylinderGeometry(0.02, 0.02, 0.5, 6); trimG.rotateZ(Math.PI / 2);
-    cb.add(trimG, C.trim, TRS(0, -1.04, 0.13, 0, 0, 0, 1.3, 1, 1));
-    cape = cb.build();
-    cape.material = MAT.satin.clone(); cape.material.side = THREE.DoubleSide;
-    cape.position.set(0, 0.5, -0.16);
-    body.add(cape);
+    const cp = buildPrinceCape(C);
+    cape = cp.mesh; capeFx = cp.update;
+    body.add(cape, cp.gold);
   }
 
   /* --- head --- */
@@ -195,6 +441,8 @@ function buildDoll(kind, opts = {}) {
     hb.add(new THREE.SphereGeometry(0.27, 30, 18, 0, TAU, 0, 1.68), hairCol, TRS(0, 0.006, -0.014, -0.32, 0, 0));
     hb.add(GEO.sph(12, 10), hairCol, TRS(0.04, 0.2, 0.15, -0.4, 0, -0.3, 0.13, 0.07, 0.1));
     for (const s of [-1, 1]) hb.add(GEO.sph(12, 8), hairCol, TRS(s * 0.22, -0.02, 0.02, 0, 0, s * 0.2, 0.07, 0.11, 0.09));
+    // a neatly cut nape: the cap ends above the neck, and bare skin showed from behind
+    hb.add(princeNapeGeo(), hairCol);
     const cg = new THREE.TorusGeometry(0.24, 0.016, 6, 34); cg.rotateX(Math.PI / 2);
     hb.add(cg, '#e2bb69', TRS(0, 0.17, -0.02, -0.25, 0, 0));
     for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; hb.add(GEO.cone(6), '#e9c46e', TRS(Math.sin(a) * 0.24, 0.23 + Math.cos(a) * 0.06, Math.cos(a) * 0.24 - 0.02 - Math.cos(a) * 0.06, -0.25, 0, 0, 0.022, 0.08, 0.022)); }
@@ -296,7 +544,7 @@ function buildDoll(kind, opts = {}) {
   }
 
   const doll = {
-    kind, root, body, skirt, torso, head, headMesh, faceMat, hair, armL, armR, legL, legR, cape, wand, wings, C,
+    kind, root, body, skirt, torso, head, headMesh, faceMat, hair, armL, armR, legL, legR, cape, capeFx, wand, wings, C,
     a: { t: rnd(0, 5), walk: 0, phase: 0, air: 0, action: null, at: 0, ad: 0, blink: rnd(1, 3), expr: 'smile', exprHold: 0, spin: 0, lookYaw: 0 },
     setExpr(e, hold = 0) { this.a.expr = e; this.a.exprHold = hold; this.applyFace(e); },
     applyFace(e) { const t = C.face[e] || C.face.smile; if (this.faceMat.map !== t) { this.faceMat.map = t; } },
@@ -419,7 +667,7 @@ function updateDoll(d, dt, speed, grounded, vy) {
   d.skirt.scale.set(flare, 1, flare);
   d.skirt.rotation.z = -roll * 1.5;
   if (d.wings) { const f = Math.sin(a.t * 9) * 0.25; d.wings.children[0].rotation.y = -0.5 - f; d.wings.children[1].rotation.y = 0.5 + f; }
-  if (d.cape) d.cape.rotation.x = 0.1 + W * 0.25 + A * 0.3 + Math.sin(a.t * 1.7) * 0.03;
+  if (d.capeFx) d.capeFx({ dt, t: a.t, W, A, lean, twist: twist + a.spin, roll, s, by, flare, d });
   // blinking & expressions
   if (a.exprHold > 0) a.exprHold -= dt;
   a.blink -= dt;
@@ -430,92 +678,283 @@ function updateDoll(d, dt, speed, grounded, vy) {
   if (a.exprHold <= 0 && a.expr !== 'smile' && a.exprHold > -1) { a.expr = 'smile'; a.exprHold = -2; d.applyFace('smile'); }
 }
 
-/* ---------------- the Nutcracker (doll → life size) ---------------- */
+/* ---------------- the Nutcracker (doll → life size) ----------------
+   A young soldier carved and painted by hand: a burgundy velvet tailcoat with an ivory placket, gold frogging, epaulettes and a belt; ivory trousers and tall black boots;
+   a painted wooden face with large hazel eyes, a sculpted nose and a curled chestnut moustache; a powdered wig with rolled curls and a ribboned queue; a tall black shako with
+   gold lace, a royal crest and a plume of white feathers tipped with burgundy. Built the way the other characters are: lathes, tubes and rounded solids baked per joint (body,
+   head, jaw, two arms, two legs), a few painted textures (face, wig, coat, shako) and the measures in NUT (02-textures.js). The rig is the old one: the same joints and pivots,
+   the same sword in the right hand, the same update(). */
+
+/* his head: a squared-off superellipsoid (|x/A|^n + |y/B|^n + |z/C|^n = 1), deeper behind than in front (the wig); the face is relief on its front. Coordinates: the head mesh
+   (x right, y up from the middle of the head, z forward). The head and the jaw are two meshes that meet at the mouth line y = ym. */
+const NUTH = { A: 0.176, B: 0.214, CF: 0.17, CB: 0.205, n: 2.6, mid: 0.25, ym: -0.135 };
+const nutG = (d, s) => Math.exp(-(d * d) / (2 * s * s));
+/* how far his face stands out of the plain dome at (x, y): the bridge and tip of the nose, its wings, the brow ridge, a hollow for each eye, the cheeks, the pad of the upper lip */
+function nutRelief(x, y) {
+  const ax = Math.abs(x);
+  let z = smoothstep(0.095, -0.045, y) * nutG(x, 0.011 + 0.006 * smoothstep(0.03, -0.05, y)) * 0.02;
+  z += nutG(Math.hypot(x, (y + 0.05) * 1.1), 0.0145) * 0.022;
+  z += nutG(Math.hypot(ax - 0.02, y + 0.057), 0.0105) * 0.01;
+  z += 0.011 * nutG(y - 0.082, 0.02) * smoothstep(0.17, 0.07, ax);
+  z -= 0.006 * nutG(Math.hypot((ax - 0.075) / 0.034, (y - 0.012) / 0.022), 1);
+  z += 0.009 * nutG(Math.hypot((ax - 0.105) / 0.05, (y + 0.055) / 0.04), 1);
+  z += 0.008 * nutG(y + 0.105, 0.018) * smoothstep(0.13, 0.04, ax);
+  return z;
+}
+const nutRing = (y) => { const H = NUTH, s = Math.max(0, 1 - Math.pow(Math.abs(y) / H.B, H.n)), k = Math.pow(s, 1 / H.n), t = 1 - 0.16 * smoothstep(-0.02, -0.2, y); return { a: H.A * k * t, f: H.CF * k, b: H.CB * k }; };
+/* the point of a ring at "tau" (0 straight ahead, ±π straight behind; the points lie closer together in front, where the face is): [x, z] */
+function nutRingPt(rg, tau) {
+  const n = NUTH.n, psi = Math.PI / 2 - tau + 0.45 * Math.sin(tau), cs = Math.cos(psi), sn = Math.sin(psi), c = sn >= 0 ? rg.f : rg.b;
+  if (rg.a < 1e-6 || c < 1e-6) return [0, 0];
+  const d = Math.pow(Math.pow(Math.abs(cs) / rg.a, n) + Math.pow(Math.abs(sn) / c, n), -1 / n);
+  return [d * cs, d * sn];
+}
+/* the surface of his face in front at (x, y): z */
+function nutSurfZ(x, y) {
+  const rg = nutRing(y), u = Math.abs(x) / Math.max(1e-6, rg.a); if (u >= 1) return 0;
+  const z0 = rg.f * Math.pow(1 - Math.pow(u, NUTH.n), 1 / NUTH.n);
+  return z0 + nutRelief(x, y) * smoothstep(0, 0.5, z0 / Math.max(1e-6, rg.f));
+}
+/* the head (or the jaw): closed rings between two heights; the end that is not the crown or the chin is left open for a cap */
+function nutHeadSrc(y0, y1, NX = 64) {
+  const B = NUTH.B, NY = Math.max(2, Math.round(((y1 - y0) / (2 * B)) * 34)), pos = [], idx = [];
+  for (let j = 0; j <= NY; j++) {
+    const y = lerp(y0, y1, j / NY), rg = nutRing(Math.max(-B * 0.9999, Math.min(B * 0.9999, y)));
+    for (let i = 0; i < NX; i++) {
+      const tau = -Math.PI + (i / NX) * TAU, [x, z] = nutRingPt(rg, tau);
+      pos.push(x, y, z + (z > 0 ? nutRelief(x, y) * smoothstep(0, 0.5, z / Math.max(1e-6, rg.f)) : 0));
+    }
+  }
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const a = j * NX + i, b = j * NX + (i + 1) % NX, c = a + NX, d = b + NX; idx.push(a, b, c, b, d, c); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+/* a flat cap over the open end of a head piece (made after faceHeadGeo has cut it): the ring's points copied round a middle point, facing up (+1) or down (-1). Its triangles are put
+   with the face's (group 0, the first material) and it takes the colour of one texel of the face texture (NUT.ROOF: a dark red patch in the picture's corner), so that it costs no draw call. */
+function nutCap(g, y, up) {
+  const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, n0 = P.count, ring = [], seen = new Set();
+  for (let i = 0; i < n0; i++) if (Math.abs(P.getY(i) - y) < 1e-5) { const key = Math.round(P.getX(i) * 1e4) + ',' + Math.round(P.getZ(i) * 1e4); if (!seen.has(key)) { seen.add(key); ring.push([P.getX(i), P.getZ(i)]); } }
+  ring.sort((a, b) => Math.atan2(a[0], a[1]) - Math.atan2(b[0], b[1]));
+  const k = ring.length, pos = [], nor = [], uv = [], cap = [], [cu, cv] = NUT.ROOF;
+  for (const [x, z] of ring) { pos.push(x, y, z); nor.push(0, up, 0); uv.push(cu, cv); }
+  pos.push(0, y, 0); nor.push(0, up, 0); uv.push(cu, cv);
+  for (let q = 0; q < k; q++) { const a = n0 + q, b = n0 + (q + 1) % k, c = n0 + k; cap.push(...(up > 0 ? [a, b, c] : [a, c, b])); }
+  const cat = (a, b) => { const o = new Float32Array(a.array.length + b.length); o.set(a.array); o.set(b, a.array.length); return new THREE.BufferAttribute(o, a.itemSize); };
+  const I = g.index.array, g0 = g.groups[0], g1 = g.groups[1], out = new Uint16Array(I.length + cap.length);
+  out.set(I.subarray(0, g0.count)); out.set(cap, g0.count); out.set(I.subarray(g1.start, g1.start + g1.count), g0.count + cap.length);
+  g.setAttribute('position', cat(P, pos)); g.setAttribute('normal', cat(N, nor)); g.setAttribute('uv', cat(U, uv)); g.setIndex(new THREE.BufferAttribute(out, 1));
+  g.clearGroups(); g.addGroup(0, g0.count + cap.length, 0); g.addGroup(g0.count + cap.length, g1.count, 1);
+}
+/* a lathe's uv for a painted band: u round it as lathe made it, v = height over [y0, y1] */
+function nutHeightUV(g, y0, y1) { const P = g.attributes.position, U = g.attributes.uv; for (let i = 0; i < P.count; i++) U.setY(i, (P.getY(i) - y0) / (y1 - y0)); return g; }
+/* the same for the coat's texture (NUT.COAT_Y), for a lathe that covers the angles phi0 … phi0 + dphi (lathe's own u runs over them) */
+function nutCoatUV(g, phi0, dphi) {
+  const P = g.attributes.position, U = g.attributes.uv, [y0, y1] = NUT.COAT_Y;
+  for (let i = 0; i < P.count; i++) { const u0 = U.getX(i); U.setXY(i, dphi >= TAU - 1e-6 ? u0 : ((((phi0 + u0 * dphi - Math.PI) / TAU) % 1) + 1) % 1, (P.getY(i) - y0) / (y1 - y0)); }
+  return g;
+}
+/* the same surface seen from inside (for a lining): faces and normals turned round */
+function nutInside(g) {
+  const o = g.clone(), I = o.index.array; for (let i = 0; i < I.length; i += 3) { const t = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = t; }
+  const N = o.attributes.normal; for (let i = 0; i < N.count; i++) N.setXYZ(i, -N.getX(i), -N.getY(i), -N.getZ(i));
+  return o;
+}
+/* a flat shape (a list of [x, y]) pushed out into a thin plate with a rounded edge, bent round a cylinder of radius `wrap` behind it */
+function nutPlate(pts, depth, bevel, wrap = 0) {
+  const s = new THREE.Shape(); pts.forEach((p, i) => (i ? s.lineTo(p[0], p[1]) : s.moveTo(p[0], p[1]))); s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 6 });
+  g.translate(0, 0, -depth / 2);
+  if (wrap) { const P = g.attributes.position; for (let i = 0; i < P.count; i++) P.setZ(i, P.getZ(i) - P.getX(i) * P.getX(i) / (2 * wrap)); }
+  g.computeVertexNormals(); return g;
+}
+/* a spiral roll of hair: a flat coil in the x–y plane (axis z), a tube that thins towards the middle */
+function nutCurlGeo(R, thick, turns = 1.9) {
+  const pts = [], N = Math.round(turns * 12);
+  for (let i = 0; i <= N; i++) { const t = i / N, a = t * turns * TAU, r = R * (1 - 0.8 * t); pts.push([Math.cos(a) * r, Math.sin(a) * r, 0.004 * t]); }
+  return taperTube(pts, (t) => 1 - 0.45 * t, Math.round(N * 1.3), 6, thick);
+}
+
 function buildNutcracker() {
   const root = new THREE.Group();
-  const body = new THREE.Group(); body.position.y = 0.66; root.add(body);
-  const red = '#a5223b', redDeep = '#7d1830', blue = '#93b3d8', gold = '#e0b25c', white = '#fbf6ee', black = '#1f1418';
-  const tb = new Batch(MAT.gloss);
-  // coat
-  tb.add(lathe([[0.0, -0.08], [0.235, -0.08], [0.225, 0.0], [0.2, 0.12], [0.205, 0.3], [0.22, 0.45], [0.2, 0.56], [0.13, 0.62], [0.0, 0.63]], 32, 16), (x, y, z) => new THREE.Color(red).lerp(new THREE.Color(redDeep), smoothstep(0.1, -0.08, y) * 0.5));
-  tb.add(GEO.box(), white, TRS(0.0, 0.33, 0.19, 0, 0, 0.62, 0.05, 0.62, 0.02));
-  tb.add(GEO.box(), white, TRS(0.0, 0.33, 0.19, 0, 0, -0.62, 0.05, 0.62, 0.02));
-  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) tb.add(GEO.sph(8, 6), gold, TRS(s * 0.09, 0.18 + i * 0.1, 0.2 - Math.abs(i - 1.5) * 0.004, 0, 0, 0, 0.02));
-  const belt = new THREE.TorusGeometry(0.205, 0.035, 8, 32); belt.rotateX(Math.PI / 2);
-  tb.add(belt, black, TRS(0, 0.06, 0));
-  tb.add(roundBox(0.11, 0.08, 0.04, 0.012, 2), gold, TRS(0, 0.06, 0.22));
-  const collar = new THREE.CylinderGeometry(0.12, 0.14, 0.08, 20, 1, true);
-  tb.add(collar, gold, TRS(0, 0.62, 0));
-  // trousers & boots (part of body so they bob with it; legs separate)
-  const coat = tb.build();
-  body.add(coat);
-  const gb = new Batch(MAT.gold);
-  for (const s of [-1, 1]) {
-    gb.add(GEO.cyl(18), gold, TRS(s * 0.23, 0.56, 0, 0, 0, s * 0.3, 0.1, 0.035, 0.1));
-    for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI - Math.PI / 2; gb.add(GEO.cyl(5), gold, TRS(s * (0.23 + Math.cos(a) * 0.04) + s * 0.05, 0.5, Math.sin(a) * 0.085, 0, 0, s * 0.3, 0.012, 0.09, 0.012)); }
+  const body = new THREE.Group(); body.position.y = NUT.HIP; root.add(body);
+  const K = { burg: '#86172f', burgD: '#5f0f22', trs: '#fbf9f2', ivory: '#f6eddc', ivoryD: '#e4d6bb', gold: '#e4b95f', goldD: '#b98a3a', goldL: '#f6dc92', boot: '#26171c', skin: '#f3cdb0', chest: '#5c331d', chestL: '#9a6234', wig: '#f4efe6', wigD: '#d9ccb6' };
+  /* his materials: velvet (the coat's picture, and with it every piece of fabric on the body), satin and enamel (arms, legs, boots), soft hair, gold; each with the sheen it has on a hand-painted toy */
+  const mk = (o) => new THREE.MeshStandardMaterial(o);
+  const velvetM = mk({ map: TEX.nutCoat, vertexColors: true, roughness: 0.64, metalness: 0, envMapIntensity: 0.75 });
+  const satinM = mk({ vertexColors: true, roughness: 0.46, metalness: 0.1, envMapIntensity: 0.65 });
+  const hairM = mk({ vertexColors: true, roughness: 0.66, metalness: 0, envMapIntensity: 0.85 });
+  const goldM = MAT.gold, W0 = NUT.WHITE;
+  const col = (hex, k) => new THREE.Color(hex).multiplyScalar(k);
+  const OV = NUT.OVAL;
+  /* a point on the front of the coat (x across, y up), pushed `d` out of it: [x, y, z] */
+  const onCoat = (x, y, d = 0) => { const R = nutCoatR(y), xx = clamp(x, -R * 0.999, R * 0.999); return [xx * (1 + d / R), y, OV * Math.sqrt(R * R - xx * xx) + d]; };
+
+  /* ===== the coat: a velvet lathe (an oval) and two swallow tails with their lining, belt and buckle, buttons, stand collar and ruffles, epaulettes, an aiguillette, the neck.
+     Everything that is fabric is in one batch with the velvet (its pieces borrow a white strip of the coat's picture: uv W0); the gold is the other. ===== */
+  const tb = new Batch(velvetM), gb = new Batch(goldM);
+  { const g = lathe(NUT.COAT, 40, 26); nutCoatUV(g, Math.PI, TAU);
+    tb.add(g, (x, y) => col('#ffffff', 0.9 + 0.1 * smoothstep(-0.2, 0.2, y)), TRS(0, 0, 0, 0, 0, 0, 1, 1, OV)); }
+  const tailProf = [[0.244, -0.11], [0.252, -0.2], [0.266, -0.28], [0.282, -0.35]];
+  const swallow = (v) => { v.y += 0.075 * smoothstep(0.03, 0.19, Math.abs(v.x)) * smoothstep(-0.2, -0.35, v.y); };   // the outer corner of each tail is cut shorter
+  for (const sg of [-1, 1]) {
+    const phi0 = sg > 0 ? Math.PI + 0.1 : Math.PI - 0.88, dphi = 0.78;
+    const out = lathe(tailProf, 12, 8, phi0, dphi); deform(out, swallow); nutCoatUV(out, phi0, dphi);
+    tb.add(out, '#ffffff', TRS(0, 0, 0, 0, 0, 0, 1, 1, OV));
+    const lg = lathe(tailProf.map((p) => [p[0] - 0.006, p[1]]), 12, 8, phi0, dphi); deform(lg, swallow);
+    tb.add(nutInside(lg), K.burgD, TRS(0, 0, 0, 0, 0, 0, 1, 1, OV), W0);
+    { const ybot = (x) => -0.349 + 0.075 * smoothstep(0.03, 0.19, Math.abs(x)), pts = []; for (let i = 0; i <= 12; i++) { const a = phi0 + (i / 12) * dphi, r = 0.283, x = Math.sin(a) * r; pts.push([x, ybot(x), Math.cos(a) * r * OV]); } gb.add(taperTube(pts, () => 1, 14, 4, 0.0042), K.gold);
+      for (const e of [0, 1]) { const a = phi0 + e * dphi, p2 = []; for (let i = 0; i <= 8; i++) { const r = lerp(0.245, 0.283, i / 8), x = Math.sin(a) * r, y = lerp(-0.12, ybot(x), i / 8); p2.push([x, y, Math.cos(a) * r * OV]); } gb.add(taperTube(p2, () => 1, 10, 4, 0.0038), K.gold); } }
   }
-  const epaulettes = gb.build();
-  body.add(epaulettes);
-  // head
-  const head = new THREE.Group(); head.position.y = 0.64; body.add(head);
-  const hgeo = faceHeadGeo(roundBox(0.36, 0.42, 0.34, 0.13, 4), 0.18, 0.21, 0, 0.46);   // group 0: the painted face in front · group 1: white hair behind
-  const faceMat = new THREE.MeshStandardMaterial({ map: TEX.nutFace, roughness: 0.32 });
-  const hairMat = new THREE.MeshStandardMaterial({ map: TEX.nutHair, roughness: 0.4 });
-  const headMesh = new THREE.Mesh(hgeo, [faceMat, hairMat]); headMesh.position.y = 0.24; headMesh.castShadow = true;
+  tb.add(new THREE.CylinderGeometry(0.168, 0.172, 0.05, 32, 1, true), K.burgD, TRS(0, 0.045, 0, 0, 0, 0, 1, 1, OV), W0);       // the belt
+  for (const [y, r] of [[0.071, 0.17], [0.019, 0.174]]) { const t = new THREE.TorusGeometry(r, 0.006, 4, 30); t.rotateX(Math.PI / 2); gb.add(t, K.gold, TRS(0, y, 0, 0, 0, 0, 1, 1, OV)); }
+  { const [bx, by, bz] = onCoat(0, 0.045, 0.014);                                                                          // …and its buckle
+    gb.add(roundBox(0.082, 0.058, 0.016, 0.012, 2), K.gold, TRS(bx, by, bz + 0.004));
+    tb.add(roundBox(0.056, 0.034, 0.008, 0.008, 1), K.burgD, TRS(bx, by, bz + 0.013), W0);
+    gb.add(starGeo(0.02, 0.009, 0.006, 0.003), K.goldL, TRS(bx, by, bz + 0.019)); }
+  for (const sg of [-1, 1]) for (let i = 0; i < 6; i++) {                                                                   // two columns of buttons on the ivory placket
+    const [x, y, z] = onCoat(sg * 0.027, 0.43 - i * 0.068, 0.006);
+    gb.add(GEO.sph(7, 5), K.gold, TRS(x, y, z, 0, 0, 0, 0.0125, 0.0125, 0.0075));
+  }
+  for (const sg of [-1, 1]) { const R = nutCoatR(0.07), x = sg * 0.06; gb.add(GEO.sph(7, 5), K.gold, TRS(x, 0.075, -OV * Math.sqrt(R * R - x * x) - 0.004, 0, 0, 0, 0.0115, 0.0115, 0.0075)); }   // two buttons at the back of the waist
+  { tb.add(lathe([[0.112, 0.486], [0.106, 0.568]], 36, 0), K.burg, TRS(0, 0, 0, 0, 0, 0, 1, 1, OV * 0.96), W0);            // the stand collar, lined with ivory
+    tb.add(nutInside(lathe([[0.104, 0.486], [0.098, 0.568]], 36, 0)), K.ivoryD, TRS(0, 0, 0, 0, 0, 0, 1, 1, OV * 0.96), W0);
+    for (const y of [0.568, 0.49]) { const ct = new THREE.TorusGeometry(0.108, 0.0075, 4, 28); ct.rotateX(Math.PI / 2); gb.add(ct, K.gold, TRS(0, y, 0, 0, 0, 0, 1, 1, OV * 0.96)); }
+    const rf = new THREE.TorusGeometry(0.1, 0.022, 5, 40); rf.rotateX(Math.PI / 2); deform(rf, (v) => { const a = Math.atan2(v.x, v.z); v.y += 0.005 * Math.sin(a * 22); v.x *= 1 + 0.035 * Math.sin(a * 22 + 1); v.z *= 1 + 0.035 * Math.sin(a * 22 + 1); });
+    tb.add(rf, K.ivory, TRS(0, 0.559, 0.004, 0, 0, 0, 1.04, 1.3, OV), W0);                                                 // the ruffled cravat
+    for (let i = 0; i < 2; i++) { const rg2 = new THREE.TorusGeometry(0.086 - i * 0.012, 0.016, 4, 28); rg2.rotateX(Math.PI / 2); deform(rg2, (v) => { const a = Math.atan2(v.x, v.z); v.y += 0.008 * Math.sin(a * 11 + i); }); tb.add(rg2, i ? K.ivoryD : K.ivory, TRS(0, 0.535 - i * 0.012, 0.01, 0, 0, 0, 1, 1, OV * 0.9), W0); } }
+  for (const sg of [-1, 1]) {                                                                                               // epaulettes: a gold board, a button and a fringe of bullion
+    gb.push(TRS(sg * 0.23, 0.574, 0, 0, 0, -sg * 0.3));
+    gb.add(GEO.sph(12, 7), K.gold, TRS(0, 0, 0, 0, 0, 0, 0.088, 0.018, 0.066));
+    gb.add(GEO.torus(0.07, 0.006, 4, 16), K.goldD, TRS(0, 0.006, 0, Math.PI / 2, 0, 0, 1.2, 1, 0.9));
+    gb.add(GEO.sph(7, 5), K.goldL, TRS(0, 0.018, 0, 0, 0, 0, 0.014));
+    for (let i = 0; i < 9; i++) { const a = -0.95 + (i / 8) * 1.9; gb.add(GEO.cyl(4), K.gold, TRS(sg * (0.064 + 0.006 * Math.cos(a)), -0.03, Math.sin(a) * 0.052, 0, 0, 0, 0.0065, 0.04, 0.0065)); }
+    gb.pop();
+  }
+  { const xy = [[-0.12, 0.492], [-0.15, 0.456], [-0.125, 0.41], [-0.088, 0.36], [-0.07, 0.31], [-0.082, 0.278]];                // an aiguillette: a gold cord from under the right epaulette across the chest, lying on the coat, ending in two tassels
+    gb.add(taperTube(xy.map(([x, y]) => onCoat(x, y, 0.011)), () => 1, 20, 6, 0.0062), K.gold);
+    for (const [x, y] of [[-0.094, 0.268], [-0.07, 0.262]]) { const [tx, ty, tz] = onCoat(x, y, 0.013); gb.add(GEO.cyl(8), K.gold, TRS(tx, ty - 0.012, tz, 0.1, 0, 0, 0.007, 0.05, 0.007)); gb.add(GEO.sph(7, 5), K.goldL, TRS(tx, ty + 0.016, tz, 0, 0, 0, 0.0095)); } }
+  tb.add(GEO.cyl(12), K.skin, TRS(0, 0.56, 0, 0, 0, 0, 0.064, 0.14, 0.06), W0);                                            // the neck
+  body.add(tb.build({ name: 'nut-coat' }), gb.build({ name: 'nut-gold' }));
+
+  /* ===== head: the wooden face (the face texture on the front half, the wig behind), the jaw, teeth, moustache, beard, wig curls, queue ===== */
+  const head = new THREE.Group(); head.position.y = 0.574; body.add(head);
+  const H = NUTH, FR = NUT.FACE.r, FS = NUT.FACE.spread;
+  const faceMat = mk({ map: TEX.nutFace, roughness: 0.5, envMapIntensity: 1.0 }), wigMat = mk({ map: TEX.nutHair, roughness: 0.64, envMapIntensity: 0.9 });
+  const hgeo = faceHeadGeo(nutHeadSrc(H.ym, H.B, 48), FR, FR, 0, FS);   // group 0: the painted face in front (and the roof of the mouth) · group 1: the wig behind
+  nutCap(hgeo, H.ym, -1);
+  const headMesh = new THREE.Mesh(hgeo, [faceMat, wigMat]); headMesh.position.y = H.mid; headMesh.castShadow = true;
   head.add(headMesh);
-  const hb = new Batch(MAT.gloss);
-  hb.add(GEO.sph(14, 10), '#f2bfa6', TRS(0, 0.22, 0.19, 0.2, 0, 0, 0.05, 0.075, 0.07));
-  for (const s of [-1, 1]) {
-    const pts = [[0, 0.155, 0.19], [s * 0.06, 0.15, 0.2], [s * 0.12, 0.17, 0.19], [s * 0.16, 0.21, 0.16], [s * 0.14, 0.235, 0.15]];
-    hb.add(tubeGeo(pts, 0.026, 24, 8), black);
-    hb.add(GEO.sph(10, 8), white, TRS(s * 0.2, 0.2, -0.02, 0, 0, 0, 0.05, 0.12, 0.09));
+  const hy = (y) => y + H.mid;                                                  // head mesh y → head group y
+  const lipZ = (x, yh, lift = 0) => nutSurfZ(x, yh - H.mid) + lift;             // the surface of his face at head-group height yh
+  const jp = [0, hy(H.ym), -0.045];                                             // the hinge of the jaw, at the mouth line
+  const jaw = new THREE.Group(); jaw.position.set(...jp); head.add(jaw);
+  { const jg = faceHeadGeo(nutHeadSrc(-H.B, H.ym, 48), FR, FR, 0, FS); nutCap(jg, H.ym, 1);
+    const jm = new THREE.Mesh(jg, [faceMat, wigMat]); jm.position.set(0, H.mid - jp[1], -jp[2]); jm.scale.set(1.012, 1, 1.014); jm.castShadow = true; jaw.add(jm); }
+  const mb = new Batch(hairM), bb = new Batch(hairM);                           // moustache, upper teeth, wig curls, queue (on the head) · beard and lower teeth (on the jaw)
+  bb.push(TRS(-jp[0], -jp[1], -jp[2]));
+  { const rg = nutRing(H.ym);                                                   // teeth: two rows of small ivory teeth along the mouth line
+    for (let i = 0; i < 8; i++) { const [x, z] = nutRingPt(rg, (i - 3.5) * 0.17), ang = Math.atan2(x, z), px = x * 0.96, pz = z * 0.96;
+      mb.add(roundBox(0.0165, 0.02, 0.008, 0.0035, 1), '#fbf6ec', TRS(px, hy(H.ym) - 0.008, pz, 0, ang, 0));
+      bb.add(roundBox(0.0155, 0.016, 0.008, 0.0035, 1), '#f4eee2', TRS(px, hy(H.ym) + 0.006, pz, 0, ang, 0)); } }
+  { const tone = (x, y) => new THREE.Color(K.chest).lerp(new THREE.Color(K.chestL), smoothstep(0.1, 0.03, y) * 0.8 + 0.08 * Math.sin(x * 260));   // the beard: a short imperial that grows out of the chin, follows it, and ends in a pointed tuft that juts forward and down; seven combed strands (head-group coordinates)
+    const wz = (y) => nutSurfZ(0, y - H.mid);                                                                   // (the chin's surface on the middle line at height y)
+    for (const [dx, dl, cv] of [[0, 1, 0], [-0.011, 0.84, 0.6], [0.011, 0.84, -0.6], [-0.022, 0.62, 1], [0.022, 0.62, -1], [-0.005, 0.92, 0.3], [0.005, 0.92, -0.3]]) {
+      const k = 1 - Math.abs(dx) * 2.4, z = (y, lift) => wz(y) * k + lift, tip = 0.03 - 0.03 * dl;
+      const p = [[dx, 0.104, z(0.104, 0.002)], [dx * 1.04, 0.088, z(0.088, 0.004)], [dx * 1.1, 0.07, z(0.07, 0.006)], [dx * 1.18 + cv * 0.004, 0.054, z(0.054, 0.008)], [dx * 1.26 + cv * 0.01, 0.04, z(0.04, 0.013)], [dx * 1.3 + cv * 0.014, 0.025 + tip * 0.5, z(0.04, 0.026 + 0.01 * dl)], [dx * 1.3 + cv * 0.018, tip + 0.012, z(0.04, 0.034 + 0.013 * dl)]];
+      bb.add(taperTube(p, (t) => 1 - 0.8 * Math.pow(t, 1.15), 18, 6, 0.0132 - Math.abs(dx) * 0.2), tone); } }
+  for (const sg of [-1, 1]) {                                                   // the moustache: a handlebar, full under the nose, tapering to fine tips that curl up and round
+    const q = [[-0.01, 0.156], [0.008, 0.157], [0.026, 0.156], [0.052, 0.152], [0.088, 0.149], [0.121, 0.157], [0.143, 0.174], [0.149, 0.194], [0.141, 0.209], [0.128, 0.212], [0.12, 0.203]];
+    mb.add(taperTube(q.map(([x, y]) => [sg * x, y, lipZ(x, y, 0.008 * (1 - smoothstep(0.1, 0.15, x)) + 0.0035)]), (t) => 0.9 - 0.82 * Math.pow(t, 0.7) + 0.35 * Math.exp(-Math.pow((t - 0.12) / 0.12, 2)), 34, 7, 0.0125), (x, y) => new THREE.Color(K.chest).lerp(new THREE.Color(K.chestL), smoothstep(0.14, 0.2, y) * 0.8 + 0.15));
   }
-  // shako hat
-  hb.add(GEO.cyl(28, false, 1.12), black, TRS(0, 0.66, -0.01, -0.06, 0, 0, 0.205, 0.44, 0.2));
-  hb.add(GEO.torus(0.2, 0.024, 8, 30), gold, TRS(0, 0.46, -0.0, Math.PI / 2 - 0.06, 0, 0));
-  hb.add(GEO.torus(0.225, 0.02, 8, 30), gold, TRS(0, 0.87, -0.02, Math.PI / 2 - 0.06, 0, 0));
-  hb.add(new THREE.CylinderGeometry(0.2, 0.2, 0.02, 24, 1, false, -Math.PI / 2, Math.PI), black, TRS(0, 0.45, 0.06, 0.25, 0, 0, 1, 1, 0.8));
-  hb.add(starGeo(0.085, 0.038, 0.03, 0.015), gold, TRS(0, 0.66, 0.21, -0.06, 0, 0));
-  hb.add(lathe([[0, 0], [0.05, 0.04], [0.06, 0.12], [0.035, 0.22], [0, 0.27]], 14, 12), (x, y) => new THREE.Color(white).lerp(new THREE.Color('#d23b55'), smoothstep(0.08, 0.24, y)), TRS(0, 0.88, 0.08, -0.15, 0, 0));
-  const hat = hb.build();
-  head.add(hat);
-  // hinged jaw with beard
-  const jaw = new THREE.Group(); jaw.position.set(0, 0.06, -0.06); head.add(jaw);
-  const jb = new Batch(MAT.gloss);
-  jb.add(roundBox(0.28, 0.12, 0.26, 0.05, 2), '#f6d3b6', TRS(0, -0.03, 0.12));
-  for (let i = 0; i < 5; i++) jb.add(GEO.box(), white, TRS(-0.08 + i * 0.04, 0.03, 0.245, 0, 0, 0, 0.034, 0.03, 0.02));
-  const beard = lathe([[0.0, 0.0], [0.14, 0.0], [0.15, -0.06], [0.12, -0.14], [0.06, -0.2], [0.0, -0.22]], 20, 14, -Math.PI / 2, Math.PI);
-  deform(beard, (v) => { const a = Math.atan2(v.x, v.z); const k = 1 + 0.08 * Math.sin(a * 9 + v.y * 30); v.x *= k; v.z *= k; });
-  jb.add(beard, white, TRS(0, -0.06, 0.12, 0, 0, 0, 1, 1, 0.9));
-  jaw.add(jb.build());
-  // arms
+  { const shade = (x, y) => new THREE.Color(K.wig).lerp(new THREE.Color(K.wigD), 0.5 + 0.5 * Math.sin(Math.atan2(y, x) * 5 + x * 40));   // the wig: three rolled curls over each ear …
+    for (const sg of [-1, 1]) for (let i = 0; i < 3; i++) mb.add(nutCurlGeo(0.046 - i * 0.004, 0.0165, 1.7), shade, TRS(sg * (0.172 + 0.004 * i), 0.31 - i * 0.058, 0.012 - i * 0.012, 0.1 * (i - 1), sg * Math.PI / 2, 0));
+    for (const [y, R, sc] of [[0.15, 0.05, 1], [0.088, 0.043, 0.95], [0.03, 0.035, 0.9]]) mb.add(nutCurlGeo(R, 0.0165 * sc, 1.7), shade, TRS(0, y, -0.218 - (0.15 - y) * 0.05, 0.12, Math.PI, 0));   // the queue: three rolls falling down his back …
+    for (const [y, n, step, R] of [[0.105, 8, 0.31, 0.03]]) for (let i = 0; i < n; i++) { if (i === 3 || i === 4) continue;                                  // … and a row of small curls round the back of the wig, either side of the queue
+      const rg = nutRing(y - H.mid), [x, z] = nutRingPt(rg, Math.PI + (i - (n - 1) / 2) * step), ang = Math.atan2(x, z);
+      mb.add(nutCurlGeo(R, 0.0115, 1.5), shade, TRS(x * 1.015, y, z * 1.015, 0, ang, 0)); }
+    for (const sg of [-1, 1]) { mb.add(GEO.sph(10, 7), K.burg, TRS(sg * 0.035, 0.208, -0.226, 0, 0, sg * 0.3, 0.036, 0.021, 0.011)); mb.add(GEO.sph(8, 6), K.burgD, TRS(sg * 0.035, 0.208, -0.236, 0, 0, sg * 0.3, 0.026, 0.013, 0.004)); }      // the ribbon bow where the queue is tied
+    mb.add(GEO.sph(8, 6), K.burgD, TRS(0, 0.207, -0.232, 0, 0, 0, 0.018)); for (const sg of [-1, 1]) mb.add(GEO.capsule(0.0085, 0.065, 2, 5), K.burg, TRS(sg * 0.016, 0.16, -0.234, 0.15, 0, sg * 0.2)); }
+  head.add(mb.build()); jaw.add(bb.build());
+
+  /* ===== the shako: a tall black hat with gold lace, a royal crest and a plume of feathers ===== */
+  const hat = new THREE.Group(); hat.position.set(0, 0.386, -0.012); hat.rotation.x = -0.05; head.add(hat);
+  { const hatMat = mk({ map: TEX.nutHat, vertexColors: true, roughness: 0.55, envMapIntensity: 0.75 });
+    const hb = new Batch(hatMat), tg = new Batch(goldM), pb = new Batch(satinM);
+    const hg = lathe([[0.176, 0.0], [0.182, 0.014], [0.19, 0.135], [0.2, 0.26], [0.208, 0.32], [0.205, 0.338], [0.0, 0.34]], 40, 16); nutHeightUV(hg, 0, 0.34);
+    hb.add(hg, '#ffffff', TRS(0, 0, 0, 0, 0, 0, 1, 1, 0.94));
+    hb.add(new THREE.CylinderGeometry(1, 1, 1, 32, 1, false, -1.25, 2.5), '#ffffff', TRS(0, -0.004, 0, 0.2, 0, 0, 0.19, 0.012, 0.27), NUT.FELT);   // the peak: a curved plate of felt, tilted down, edged in gold
+    tg.push(TRS(0, -0.004, 0, 0.2, 0, 0));
+    { const pts = []; for (let i = 0; i <= 14; i++) { const a = -1.25 + (i / 14) * 2.5; pts.push([Math.sin(a) * 0.19, 0.006, Math.cos(a) * 0.27]); } tg.add(taperTube(pts, () => 1, 22, 4, 0.005), K.gold); }
+    tg.pop();
+    const band = (y, r, th) => { const t = new THREE.TorusGeometry(r, th, 4, 34); t.rotateX(Math.PI / 2); tg.add(t, K.gold, TRS(0, y, 0, 0, 0, 0, 1, 1, 0.94)); };
+    band(0.016, 0.183, 0.0105); band(0.05, 0.186, 0.005); band(0.322, 0.208, 0.01);
+    for (let i = 0; i < 20; i++) { const a = (i / 20) * TAU; tg.add(GEO.sph(5, 3), K.goldL, TRS(Math.sin(a) * 0.1865, 0.05, Math.cos(a) * 0.1865 * 0.94, 0, 0, 0, 0.0055)); }
+    { const cy = 0.165, crestZ = 0.193 * 0.94 + 0.006, sh = [[-0.05, 0.05], [0.05, 0.05], [0.052, 0.0], [0.04, -0.04], [0.0, -0.075], [-0.04, -0.04], [-0.052, 0.0]];   // the royal crest
+      tg.add(nutPlate(sh, 0.006, 0.003, 0.18), K.gold, TRS(0, cy, crestZ));
+      tg.add(nutPlate(sh.map((p) => [p[0] * 0.78, p[1] * 0.8 - 0.004]), 0.006, 0.0015, 0.18), K.burg, TRS(0, cy, crestZ + 0.006));
+      tg.add(starGeo(0.027, 0.012, 0.006, 0.0025), K.goldL, TRS(0, cy - 0.004, crestZ + 0.013));
+      tg.add(nutPlate([[-0.034, 0.056], [-0.034, 0.083], [-0.018, 0.07], [0, 0.093], [0.018, 0.07], [0.034, 0.083], [0.034, 0.056]], 0.006, 0.0015, 0.18), K.gold, TRS(0, cy, crestZ));
+      for (const x of [-0.034, 0, 0.034]) tg.add(GEO.sph(6, 4), K.goldL, TRS(x, cy + (x ? 0.085 : 0.096), crestZ - x * x * 2.7, 0, 0, 0, 0.0065));
+      for (const sg of [-1, 1]) for (let i = 0; i < 6; i++) { const a = i / 5; tg.add(GEO.sph(5, 3), K.gold, TRS(sg * (0.066 + 0.014 * Math.sin(a * 2.2)), cy - 0.05 + a * 0.095, crestZ - 0.012 - Math.pow(0.066, 2) * 2.7, 0, 0, sg * (0.9 - a * 0.9), 0.0145, 0.0062, 0.0045)); } }
+    tg.add(lathe([[0.0, 0.0], [0.032, 0.0], [0.038, 0.012], [0.022, 0.04], [0.012, 0.062]], 14, 8), K.gold, TRS(0, 0.32, 0.078));      // the plume: a gold socket and ten feathers
+    tg.add(GEO.sph(10, 6), K.goldL, TRS(0, 0.386, 0.078, 0, 0, 0, 0.016));
+    for (let k = -3; k <= 3; k++) {                                                                                           // seven broad feathers in a fan, three short ones in front of them
+      const len = 0.34 - Math.abs(k) * 0.022 + (k === 0 ? 0.03 : 0), lean = 0.04 + Math.abs(k) * 0.05;
+      pb.add(featherGeo(len, 0.062, 0.34, 22, 13), (x, y) => new THREE.Color('#fbf3ea').lerp(new THREE.Color('#b3223f'), smoothstep(0.62, 1.0, y / len) * 0.95), TRS(0, 0.38, 0.078, -lean, k * 0.27, 0));
+    }
+    for (let k = -1; k <= 1; k++) pb.add(featherGeo(0.2, 0.05, 0.3, 16, 11), (x, y) => new THREE.Color('#fff8f0').lerp(new THREE.Color('#d9566c'), smoothstep(0.6, 1.0, y / 0.2) * 0.9), TRS(0, 0.38, 0.082, -0.3 - Math.abs(k) * 0.05, k * 0.45, 0));
+    const dm = satinM.clone(); dm.side = THREE.DoubleSide; const pm = pb.build({ mat: dm }); pm.castShadow = false;
+    hat.add(hb.build({ name: 'nut-hat' }), tg.build(), pm); }
+
+  /* ===== arms: a velvet sleeve bent a little at the elbow, a turned-back ivory cuff with gold, a mitten; the hand is where the sword goes ===== */
   const mkArm = (side) => {
-    const sh = new THREE.Group(); sh.position.set(side * 0.27, 0.52, 0); body.add(sh);
-    const ab = new Batch(MAT.gloss);
-    ab.add(GEO.capsule(0.065, 0.32, 4, 12), red, TRS(0, -0.2, 0));
-    ab.add(GEO.cyl(14), gold, TRS(0, -0.4, 0, 0, 0, 0, 0.075, 0.06, 0.075));
-    ab.add(GEO.sph(12, 10), white, TRS(0, -0.47, 0.01, 0, 0, 0, 0.07));
+    const sh = new THREE.Group(); sh.position.set(side * 0.256, 0.495, 0); body.add(sh);
+    const ab = new Batch(satinM), E = TRS(0, -0.225, 0, -0.2, 0, 0);   // E: the elbow's frame, the forearm bent forward
+    ab.add(lathe([[0.0, 0.076], [0.062, 0.068], [0.072, 0.03], [0.066, -0.06], [0.06, -0.16], [0.056, -0.225]], 14, 8), (x, y) => col(K.burg, 0.92 + 0.08 * smoothstep(-0.24, 0.07, y)));
+    ab.add(GEO.sph(10, 8), K.burg, TRS(0, -0.225, 0, 0, 0, 0, 0.058));
+    ab.push(E);
+    ab.add(lathe([[0.057, 0.0], [0.054, -0.06], [0.05, -0.12], [0.048, -0.15]], 14, 4), col(K.burg, 0.95));
+    ab.add(lathe([[0.047, -0.13], [0.053, -0.155], [0.062, -0.185], [0.058, -0.192], [0.046, -0.166]], 14, 6), K.ivory);   // the turned-back cuff
+    ab.add(GEO.torus(0.049, 0.0055, 4, 14), K.gold, TRS(0, -0.148, 0, Math.PI / 2, 0, 0));
+    ab.add(GEO.torus(0.058, 0.0045, 4, 14), K.gold, TRS(0, -0.188, 0, Math.PI / 2, 0, 0));
+    for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU; ab.add(GEO.sph(4, 3), K.goldL, TRS(Math.sin(a) * 0.0545, -0.17, Math.cos(a) * 0.0545, 0, 0, 0, 0.0048)); }
+    ab.add(GEO.sph(10, 8), K.ivory, TRS(0, -0.245, 0.004, 0, 0, 0, 0.045, 0.058, 0.04));                                   // the mitten, with its thumb on the inside
+    ab.add(GEO.capsule(0.0175, 0.036, 3, 7), K.ivory, TRS(-side * 0.036, -0.224, 0.022, 0.55, 0, -side * 0.32));
+    for (let i = 0; i < 3; i++) ab.add(GEO.cyl(5), K.ivoryD, TRS((i - 1) * 0.0145, -0.282, 0.02, 0.2, 0, 0, 0.0016, 0.026, 0.0016));
+    ab.pop();
     sh.add(ab.build());
-    const hand = new THREE.Object3D(); hand.position.y = -0.47; sh.add(hand);
+    const hand = new THREE.Object3D(); hand.position.set(0, -0.463, 0.05); sh.add(hand);
     return { sh, hand };
   };
   const armL = mkArm(1), armR = mkArm(-1);
-  // sword in right hand
-  const sb = new Batch(MAT.gold);
-  sb.add(GEO.box(), '#e8ecf4', TRS(0, 0.0, 0.33, Math.PI / 2, 0, 0, 0.03, 0.56, 0.008));
-  sb.add(GEO.box(), gold, TRS(0, 0, 0.04, 0, 0, 0, 0.14, 0.025, 0.03));
-  sb.add(GEO.cyl(10), gold, TRS(0, 0, -0.03, Math.PI / 2, 0, 0, 0.018, 0.12, 0.018));
-  sb.add(GEO.sph(8, 6), gold, TRS(0, 0, -0.1, 0, 0, 0, 0.03));
-  const sword = sb.build(); armR.hand.add(sword); sword.rotation.x = -0.4;
-  // legs
+
+  /* ===== the sword in his right hand: a slim smallsword with a gold guard, a knuckle-bow, a wrapped grip and a pommel ===== */
+  const swb = new Batch(goldM);
+  swb.add(GEO.box(), '#dfe5ee', TRS(0, 0, 0.25, 0, 0, 0, 0.019, 0.006, 0.42));                                              // the blade (silver on the metal material): a slim flat shaft …
+  swb.add(GEO.cone(4), '#e8edf4', TRS(0, 0, 0.56, Math.PI / 2, 0, 0, 0.0105, 0.2, 0.0035));                                   // … and a long point
+  swb.add(GEO.capsule(0.009, 0.14, 3, 6), K.gold, TRS(0, 0, 0.04, 0, 0, Math.PI / 2));
+  for (const sx of [-1, 1]) swb.add(GEO.sph(8, 6), K.goldL, TRS(sx * 0.078, 0, 0.04, 0, 0, 0, 0.012));
+  { const pts = []; for (let i = 0; i <= 8; i++) { const t = i / 8; pts.push([0.0, -Math.sin(t * Math.PI) * 0.055, 0.04 - t * 0.14]); } swb.add(taperTube(pts, () => 1, 12, 5, 0.006), K.gold); }
+  swb.add(GEO.sph(10, 8), K.gold, TRS(0, 0, -0.1, 0, 0, 0, 0.022));
+  swb.add(GEO.cyl(8), '#6a3a32', TRS(0, 0, -0.03, Math.PI / 2, 0, 0, 0.014, 0.1, 0.014));
+  for (let i = 0; i < 4; i++) { const t = new THREE.TorusGeometry(0.0145, 0.0028, 4, 8); swb.add(t, K.gold, TRS(0, 0, -0.065 + i * 0.026)); }
+  const sword = swb.build({ name: 'nut-sword' }); armR.hand.add(sword); sword.rotation.x = -0.4;
+
+  /* ===== legs: ivory trousers with a gold stripe, tall black boots with a gold cuff and a rosette ===== */
   const mkLeg = (side) => {
-    const hip = new THREE.Group(); hip.position.set(side * 0.1, -0.06, 0); body.add(hip);
-    const lb = new Batch(MAT.gloss);
-    lb.add(GEO.capsule(0.085, 0.26, 4, 12), blue, TRS(0, -0.17, 0));
-    lb.add(GEO.box(), gold, TRS(side * 0.085, -0.17, 0, 0, 0, 0, 0.012, 0.3, 0.03));
-    lb.add(GEO.cyl(16, false, 1.08), black, TRS(0, -0.42, 0, 0, 0, 0, 0.085, 0.26, 0.085));
-    lb.add(GEO.sph(14, 10), black, TRS(0, -0.565, 0.06, 0, 0, 0, 0.085, 0.06, 0.15));
-    lb.add(GEO.torus(0.09, 0.016, 6, 20), gold, TRS(0, -0.29, 0, Math.PI / 2, 0, 0));
+    const hip = new THREE.Group(); hip.position.set(side * 0.092, -0.055, 0); body.add(hip);
+    const lb = new Batch(satinM);
+    lb.add(lathe([[0.0, 0.035], [0.092, 0.035], [0.105, -0.02], [0.1, -0.11], [0.088, -0.25], [0.078, -0.37]], 14, 6), K.trs);
+    { const rr = (y) => lerp(0.105, 0.088, clamp((-0.02 - y) / 0.23, 0, 1)) + 0.002;                                     // the gold piping down the outer seam of each leg
+      for (const dz of [-0.008, 0.008]) { const pts = []; for (let i = 0; i <= 8; i++) { const y = lerp(-0.012, -0.318, i / 8); pts.push([side * rr(y), y, dz]); } lb.add(taperTube(pts, () => 1, 10, 4, 0.0036), K.gold); } }
+    lb.add(lathe([[0.082, -0.32], [0.092, -0.34], [0.092, -0.358], [0.083, -0.4], [0.074, -0.5], [0.06, -0.585]], 14, 6), (x, y) => new THREE.Color(K.boot).lerp(new THREE.Color('#40272c'), smoothstep(-0.4, -0.34, y) * 0.6));
+    for (const [y, r, th] of [[-0.34, 0.092, 0.0075], [-0.362, 0.085, 0.0045]]) { const t = new THREE.TorusGeometry(r, th, 4, 14); t.rotateX(Math.PI / 2); lb.add(t, K.gold, TRS(0, y, 0)); }
+    lb.add(GEO.sph(8, 6), K.goldL, TRS(0, -0.35, 0.092, 0, 0, 0, 0.012)); lb.add(GEO.sph(6, 4), K.burg, TRS(0, -0.35, 0.102, 0, 0, 0, 0.007));
+    lb.add(GEO.sph(12, 8), K.boot, TRS(0, -0.592, 0.058, 0, 0, 0, 0.07, 0.05, 0.135));
+    lb.add(GEO.sph(8, 6), '#3a2328', TRS(0, -0.582, 0.135, 0, 0, 0, 0.06, 0.04, 0.058));
+    lb.add(GEO.box(), '#2b1a1d', TRS(0, -0.625, -0.045, 0, 0, 0, 0.06, 0.036, 0.055));
+    lb.add(GEO.sph(10, 5), '#16090c', TRS(0, -0.63, 0.045, 0, 0, 0, 0.074, 0.012, 0.145));
     hip.add(lb.build());
     return hip;
   };
@@ -530,7 +969,7 @@ function buildNutcracker() {
       a.walk = damp(a.walk, clamp(speed, 0, 1), 8, dt);
       if (a.walk > 0.03) a.phase += dt * (doll ? 12 : 7.5) * (0.5 + a.walk * 0.5);
       const s = Math.sin(a.phase);
-      let by = 0.66 + Math.sin(a.t * 1.8) * 0.004, lsx = 0, rsx = -0.25, lsz = 0.12, rsz = -0.18, ll = 0, rl = 0, lean = 0;
+      let by = NUT.HIP + Math.sin(a.t * 1.8) * 0.004, lsx = 0, rsx = -0.25, lsz = 0.12, rsz = -0.18, ll = 0, rl = 0, lean = 0;
       if (doll) { by += Math.abs(s) * 0.12 * a.walk; lean = 0.05 * a.walk; }
       else { ll = s * 0.55 * a.walk; rl = -s * 0.55 * a.walk; lsx = -s * 0.35 * a.walk; by += Math.abs(s) * 0.03 * a.walk; }
       a.chomp = Math.max(0, a.chomp - dt);
@@ -554,6 +993,44 @@ function buildNutcracker() {
 }
 
 /* ---------------- the Mouse King ---------------- */
+/* the Mouse King's mantle. It used to be a flat curtain hung 25 cm behind his spine, which is inside his round belly (radius up to 38 cm): the fur came out through the cloth.
+   Now it is wrapped round his own back: at every height it stands off his body (read from the same lathe profile) by 3.5 cm under the collar and by up to 11.5 cm at the hem, so it flares like
+   a bell, with pleats; it covers his back and stops above his tail, and a roll of ermine runs down both front edges and along the hem. The group hangs from the shoulder line, so when he
+   walks the hem swings back (away from him) while the top stays under his ermine collar. */
+const KING_TORSO = [[0, -0.2], [0.3, -0.18], [0.38, 0.02], [0.36, 0.28], [0.28, 0.48], [0.16, 0.6], [0, 0.62]];
+function kingCape(mat) {
+  const rt = lathR(KING_TORSO), NU = 31, NV = 18, yTop = 0.5, yHem = -0.06, hang = 0.52;
+  const pt = (u, v, extra = 0) => {
+    const y = lerp(yTop, yHem, v), half = lerp(1.12, 1.4, smoothstep(0, 1, v)), phi = u * half;
+    const r = rt(y) + 0.035 + 0.08 * Math.pow(v, 1.25) + 0.016 * smoothstep(0.08, 0.5, v) * Math.sin(phi * 6.5) + extra;
+    return [Math.sin(phi) * r, y - hang, -Math.cos(phi) * r];
+  };
+  const pos = [], uv = [], cols = [], idx = [], main = new THREE.Color('#7a1f45'), low = new THREE.Color('#541230'), gold = new THREE.Color('#e0b25c');
+  for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) {
+    const u = (i / NU) * 2 - 1, v = j / NV;
+    pos.push(...pt(u, v)); uv.push(i / NU, v);
+    cols.push(Math.abs(Math.abs(u) - 0.9) < 0.022 || Math.abs(v - 0.9) < 0.016 ? gold : main.clone().lerp(low, v * 0.75));   // a thin gold braid inside the ermine
+  }
+  for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
+    const a = j * (NU + 1) + i, b = a + 1, c = a + NU + 1, d = c + 1;
+    idx.push(a, b, c, b, d, c);   // faces outwards (away from his back)
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
+  const cb = new Batch(mat); cb.add(g, (x, y, z, i) => cols[i]);
+  const grp = new THREE.Group(); grp.position.y = hang;
+  grp.add(cb.build());
+  const path = [];
+  for (let j = 0; j <= NV; j += 2) path.push(pt(-1, j / NV, 0.012));
+  for (let i = 1; i < NU; i += 2) path.push(pt((i / NU) * 2 - 1, 1, 0.012));
+  for (let j = NV; j >= 0; j -= 2) path.push(pt(1, j / NV, 0.012));
+  const trim = new THREE.Mesh(tubeGeo(path, 0.026, 110, 8), MAT.ermine.clone());
+  trim.castShadow = true; grp.add(trim);
+  return grp;
+}
+
 function buildMouseKing() {
   const root = new THREE.Group();
   const body = new THREE.Group(); body.position.y = 0.62; root.add(body);
@@ -564,9 +1041,7 @@ function buildMouseKing() {
   fb.add(lathe([[0, -0.2], [0.3, -0.18], [0.38, 0.02], [0.36, 0.28], [0.28, 0.48], [0.16, 0.6], [0, 0.62]], 30, 16), (x, y, z) => new THREE.Color(fur).lerp(new THREE.Color(furLight), smoothstep(0.05, 0.3, z) * smoothstep(0.55, 0.0, y) * 0.8));
   const torso = fb.build(); body.add(torso);
   // royal cape with ermine collar
-  const cb = new Batch(satM);
-  cb.add(drapeGeo(0.95, 1.05, 4, 0.06, { flare: 0.6, segX: 28, segY: 14 }), '#6e1b3e', TRS(0, 0.52, -0.25, 0.1, Math.PI, 0));
-  const cape = cb.build(); body.add(cape);
+  const cape = kingCape(satM); body.add(cape);
   const er = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.075, 10, 30), MAT.ermine.clone());
   er.rotation.x = Math.PI / 2; er.position.y = 0.53; er.castShadow = true; body.add(er);
   // head

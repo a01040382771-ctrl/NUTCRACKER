@@ -136,11 +136,16 @@ const Snow = {
     Sound.playMusic('title');
     const p0 = W3.P(W3.lead), t0 = W3.T(W3.lead), tl = Math.hypot(t0.x, t0.z) || 1, ux = t0.x / tl, uz = t0.z / tl;
     /* opening shot: high behind the two of them, looking up the lamp-lined path; centred so it frames them on a tall phone screen as well as a wide one */
-    Cam.set([p0.x - ux * 14, 10, p0.z - uz * 14], [p0.x + ux * 3, 1, p0.z + uz * 3]);
+    // (sideways on a phone the dialogue box hides the lower quarter, where the two of them stand: the shot looks at them instead of up the path, so they stay above the box)
+    const short = isShort();
+    Cam.set([p0.x - ux * 14, 10, p0.z - uz * 14], short ? [p0.x - ux * 3.4, 0.8, p0.z - uz * 3.4] : [p0.x + ux * 3, 1, p0.z + uz * 3]);
     UI.chapterCard('Chapter III', '눈송이의 숲', true);
     this.camGoal(_sc, _sd);
+    if (short) { const c = W3.P(Math.max(0, this.fs - 3.8), _sa); _sd.set(c.x, 0.9, c.z); }
     const from = Cam.pos.clone(), fromT = Cam.target.clone(), toP = _sc.clone(), toT = _sd.clone();
-    tween(4.4, (k) => { Cam.pos.lerpVectors(from, toP, k); Cam.target.lerpVectors(fromT, toT, k); }, Ease.inOut);
+    // on a tall phone screen the dialogue box covers the lower quarter, and the two of them stand right there: lift the picture (the same offset the rhythm part uses, so nothing jumps later)
+    const tall = isTall();
+    tween(4.4, (k) => { Cam.pos.lerpVectors(from, toP, k); Cam.target.lerpVectors(fromT, toT, k); if (tall) this.setView(k); }, Ease.inOut);
     await guard(wait(3.4));
     await guard(UI.say('narrator', '별의 문을 지나자 은빛 눈이 소복소복 쌓인 숲이 나타났어요. 숲길은 눈 속에 폭 파묻혀 보이지 않았지요.'));
     this.placeActors(0.016);
@@ -164,7 +169,8 @@ const Snow = {
     $('hud').classList.remove('cine'); UI.show('hud'); UI.hide('controls');
     UI.show('rhythm');
     this.followCam = true; Cam.mode = 'free';
-    tween(0.7, (k) => this.setView(k), Ease.inOut);
+    const v0 = this.viewK || 0;
+    tween(0.7, (k) => this.setView(lerp(v0, 1, k)), Ease.inOut);
     UI.setObjective(this.objectiveText(0));
     const goal = `눈송이 ${SNOW_CFG.gateNeed}개를 모으면 문이 열려요`;
     UI.hint(DEVICE.touch ? `눈송이가 빛나는 원에 닿을 때 그 줄을 눌러요 · ${goal}` : `눈송이가 빛나는 원에 닿을 때 ${this.keyHint()} 키 (또는 화면 터치) · ${goal}`, 5200);

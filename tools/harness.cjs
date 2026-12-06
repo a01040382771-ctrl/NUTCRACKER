@@ -39,6 +39,8 @@ async function open(opts = {}) {
     return false;
   };
   const finish = async () => { console.log(logs.length ? logs.join('\n') : 'NO PAGE ERRORS'); await browser.close(); };
-  return { browser, page, logs, ev, state, shot, adv, until, finish, OUT };
+  /* what is really in the browser storage (not just in memory): the saved progress a returning player would find */
+  const stored = () => ev(() => { try { return JSON.parse(localStorage.getItem('nutcracker-clara-v1')); } catch (e) { return null; } });
+  return { browser, page, logs, ev, state, shot, adv, until, finish, stored, OUT };
 }
 module.exports = { open, ROOT, OUT };
